@@ -26,6 +26,11 @@ jobs:
       TF_VAR_region: ${{ vars.GCP_REGION }}
       TF_VAR_spreadsheet_id: ${{ vars.GOOGLE_SPREADSHEET_ID }}
       TF_VAR_sheet_range: ${{ vars.GOOGLE_SHEET_RANGE }}
+      TF_VAR_log_level: ${{ vars.LOG_LEVEL || 'info' }}
+      TF_VAR_shutdown_timeout: ${{ vars.SHUTDOWN_TIMEOUT || '10s' }}
+      TF_VAR_db_connect_timeout: ${{ vars.DB_CONNECT_TIMEOUT || '5s' }}
+      TF_VAR_google_allowed_domain: ${{ vars.GOOGLE_ALLOWED_DOMAIN || 'student.chula.ac.th' }}
+      TF_VAR_google_allowed_suffix: ${{ vars.GOOGLE_ALLOWED_SUFFIX || '21' }}
       TF_VAR_db_runtime_enabled: ${{ vars.DB_RUNTIME_ENABLED || 'false' }}
       TF_VAR_google_client_id: ${{ vars.GOOGLE_CLIENT_ID }}
       TF_VAR_google_redirect_url: ${{ vars.GOOGLE_REDIRECT_URL }}
