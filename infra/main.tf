@@ -130,11 +130,29 @@ resource "google_cloud_run_v2_service" "api" {
         name  = "APP_ENV"
         value = "production"
       }
+      env {
+        name  = "HTTP_ADDR"
+        value = ":8080"
+      }
+      env {
+        name  = "LOG_LEVEL"
+        value = var.log_level
+      }
+      env {
+        name  = "SHUTDOWN_TIMEOUT"
+        value = var.shutdown_timeout
+      }
       dynamic "env" {
         for_each = var.db_runtime_enabled ? {
-          DB_MAX_CONNS     = "5", DB_MIN_CONNS = "0",
-          GOOGLE_CLIENT_ID = var.google_client_id, GOOGLE_REDIRECT_URL = var.google_redirect_url,
-          FRONTEND_URL     = var.frontend_url, AUTH_COOKIE_SAME_SITE = "none"
+          DB_MAX_CONNS          = "5"
+          DB_MIN_CONNS          = "0"
+          DB_CONNECT_TIMEOUT    = var.db_connect_timeout
+          GOOGLE_CLIENT_ID      = var.google_client_id
+          GOOGLE_REDIRECT_URL   = var.google_redirect_url
+          GOOGLE_ALLOWED_DOMAIN = var.google_allowed_domain
+          GOOGLE_ALLOWED_SUFFIX = var.google_allowed_suffix
+          FRONTEND_URL          = var.frontend_url
+          AUTH_COOKIE_SAME_SITE = "none"
         } : {}
         content {
           name  = env.key

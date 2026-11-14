@@ -19,6 +19,18 @@ Keep the existing repository variables `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_REGI
 | `FRONTEND_URL` | HTTPS frontend origin |
 | `RUNTIME_SECRET_VERSIONS` | After syncing, JSON with the three version numbers, for example `{"database-url":"1","jwt-secret":"1","google-client-secret":"1"}` |
 
+Optional repository variables control Cloud Run runtime settings. If unset, Terraform and both deployment workflows use the same defaults as the Go application:
+
+| Variable | Default |
+| --- | --- |
+| `LOG_LEVEL` | `info` |
+| `SHUTDOWN_TIMEOUT` | `10s` |
+| `DB_CONNECT_TIMEOUT` | `5s` |
+| `GOOGLE_ALLOWED_DOMAIN` | `student.chula.ac.th` |
+| `GOOGLE_ALLOWED_SUFFIX` | `21` |
+
+Terraform sets `HTTP_ADDR=:8080` to match the Cloud Run container port. Runtime secrets (`DATABASE_URL`, `JWT_SECRET`, and `GOOGLE_CLIENT_SECRET`) remain in Secret Manager. `BOOTSTRAP_ADMIN_EMAIL` and `OS_STUDENT_IDS` are only used by the bootstrap jobs; Cloud Run uses its attached identity instead of `GOOGLE_APPLICATION_CREDENTIALS`.
+
 In GitHub environment **infra-apply**, add these environment secrets:
 
 - `RUNTIME_DATABASE_URL`: a pgx PostgreSQL connection string for user `room_app`, database `room_booking`, with host `/cloudsql/PROJECT_ID:asia-southeast1:room-booking-postgres`. For a URL, percent-encode special characters in the password and socket host. Example structure: `postgresql://room_app:PASSWORD@/room_booking?host=%2Fcloudsql%2FPROJECT_ID%3Aasia-southeast1%3Aroom-booking-postgres&sslmode=disable`. The Cloud Run proxy encrypts the network connection.

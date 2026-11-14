@@ -15,6 +15,31 @@ variable "sheet_range" {
   type = string
 }
 
+variable "log_level" {
+  type    = string
+  default = "info"
+}
+
+variable "shutdown_timeout" {
+  type    = string
+  default = "10s"
+}
+
+variable "db_connect_timeout" {
+  type    = string
+  default = "5s"
+}
+
+variable "google_allowed_domain" {
+  type    = string
+  default = "student.chula.ac.th"
+}
+
+variable "google_allowed_suffix" {
+  type    = string
+  default = "21"
+}
+
 variable "image_url" {
   description = "Artifact Registry image URL; leave empty for the initial registry and identity bootstrap."
   type        = string
