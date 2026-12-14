@@ -110,7 +110,7 @@ With the API running without `DATABASE_URL`, both `/health` and `/ready` return 
 
 Use explicit Goose migrations under `db/migrations/`, starting with `00001_init_core_schema.sql`, with `-- +goose Up` and `-- +goose Down` sections. Run migrations separately during development/deployment; never auto-run them at API startup. PostgreSQL enum-value additions are irreversible, so their Down section must be a documented no-op.
 
-The single initial schema includes users, buildings, rooms, booking requests, booking occurrences, room rules, opening hours, date overrides, and audit logs. Users have nullable first name, last name, email, student ID, and phone, and a unique normalized-email index; no password hash or Google subject is stored. The old two-migration history was replaced for a fresh local database. Preserve existing relationships and constraints unless a requirement explicitly changes them.
+The initial schema includes users, buildings, rooms, booking requests, booking occurrences, room rules, opening hours, date overrides, and audit logs. Migration `00002` adds OAuth states; `00003` adds the rooms equipment array. Users have nullable first name, last name, email, student ID, and phone, and a unique normalized-email index; no password hash or Google subject is stored. Preserve existing relationships and constraints unless a requirement explicitly changes them.
 
 Important multi-step writes must be atomic. Creating a request and its room reservations belongs in one transaction. Approval must safely coordinate conflict checking, status changes, and audit writes under concurrent requests; an unprotected check followed by an update is insufficient. Keep transaction handling inside repository/application operations, outside HTTP handlers.
 
@@ -191,4 +191,4 @@ Use sources in this order:
 5. EPIC/business requirements.
 6. Older architecture documents.
 
-The API specification, DBML, and EPIC referenced by the team are not currently checked into the repository. When documents disagree with a newer explicit team decision, follow the latest decision and document the deviation. Do not silently redesign API behavior or database relationships. Keep this guide accurate as future features become implemented, and prefer straightforward Go over speculative abstraction.
+The API specification and EPIC referenced by the team are not currently checked into the repository. The implemented database schema is documented in `docs/database.md` and `docs/schema.dbml`. When documents disagree with a newer explicit team decision, follow the latest decision and document the deviation. Do not silently redesign API behavior or database relationships. Keep this guide accurate as future features become implemented, and prefer straightforward Go over speculative abstraction.

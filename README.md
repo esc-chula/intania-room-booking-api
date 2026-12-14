@@ -1,5 +1,7 @@
 # Intania Room Booking API
 
+For the PostgreSQL schema and copyable DBML, see [docs/database.md](docs/database.md).
+
 This API reads legacy room bookings from Google Sheets. The three endpoints below are read-only and require an active authenticated account of any role. Despite the `/admin` path segment, they do not require an OS or ADMIN role. Without PostgreSQL-backed authentication, they return `503 Service Unavailable`.
 
 ## Local development

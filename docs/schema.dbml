@@ -1,0 +1,147 @@
+Enum user_role {
+  USER_A
+  USER_B
+  OS
+  ADMIN
+}
+
+Enum booking_type {
+  ONE_DAY
+  CONTINUOUS_DAYS
+  WEEKLY
+  CUSTOM
+}
+
+Enum booking_status {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+Table users {
+  id uuid [pk]
+  student_id varchar [unique]
+  first_name varchar
+  last_name varchar
+  email varchar [unique]
+  phone varchar
+  role user_role [not null, default: 'USER_A']
+  active boolean [default: true]
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    `lower(btrim(email))` [unique, name: 'users_email_normalized_idx']
+  }
+}
+
+Table oauth_states {
+  state_hash bytea [pk]
+  verifier text [not null]
+  expires_at timestamptz [not null]
+
+  indexes {
+    expires_at [name: 'oauth_states_expires_at_idx']
+  }
+}
+
+Table buildings {
+  id uuid [pk]
+  name varchar [not null]
+  code varchar
+}
+
+Table rooms {
+  id uuid [pk]
+  building_id uuid [not null]
+  code varchar
+  name varchar [not null]
+  capacity int
+  description text
+  equipment text[] [not null, default: `'{}'`]
+  active boolean [default: true]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table booking_requests {
+  id uuid [pk]
+  requester_id uuid [not null]
+  booking_type booking_type [not null]
+  purpose text
+  project_code varchar
+  contact_phone varchar
+  status booking_status [not null, default: 'PENDING']
+  submitted_at timestamptz
+  created_at timestamptz
+  updated_at timestamptz
+}
+
+Table booking_occurrences {
+  id uuid [pk]
+  booking_request_id uuid [not null]
+  room_id uuid [not null]
+  start_at timestamptz [not null]
+  end_at timestamptz [not null]
+  attendee_count int
+  remark text
+
+  indexes {
+    booking_request_id [name: 'booking_occurrences_booking_request_id_idx']
+    (room_id, start_at, end_at) [name: 'booking_occurrences_room_id_start_at_end_at_idx']
+  }
+}
+
+Table room_rules {
+  id uuid [pk]
+  room_id uuid [not null]
+  rule_type varchar [not null]
+  value varchar
+  description text
+  active boolean [default: true]
+}
+
+Table room_opening_hours {
+  id uuid [pk]
+  room_id uuid [not null]
+  day_of_week int [not null]
+  open_time time
+  close_time time
+}
+
+Table room_hour_overrides {
+  id uuid [pk]
+  room_id uuid [not null]
+  override_date date [not null]
+  open_time time
+  close_time time
+  is_closed boolean [default: false]
+  reason text
+  created_by uuid
+
+  indexes {
+    (room_id, override_date) [unique]
+  }
+}
+
+Table audit_logs {
+  id uuid [pk]
+  actor_user_id uuid
+  action varchar [not null]
+  entity_type varchar [not null]
+  entity_id uuid
+  old_value jsonb
+  new_value jsonb
+  created_at timestamp
+}
+
+Ref: rooms.building_id > buildings.id
+Ref: booking_requests.requester_id > users.id
+Ref: booking_occurrences.booking_request_id > booking_requests.id
+Ref: booking_occurrences.room_id > rooms.id
+Ref: room_rules.room_id > rooms.id
+Ref: room_opening_hours.room_id > rooms.id
+Ref: room_hour_overrides.room_id > rooms.id
+Ref: room_hour_overrides.created_by > users.id
+Ref: audit_logs.actor_user_id > users.id

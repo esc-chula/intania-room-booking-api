@@ -64,6 +64,6 @@ swagger-check:
 	@test "$$(go version -m "$(SWAG)" | awk '$$1 == "mod" && $$2 == "github.com/swaggo/swag" { print $$3 }')" = '$(SWAG_VERSION)' || { echo 'Run make tools to install Swaggo v1.16.6.' >&2; exit 1; }
 	@set -eu; temp=$$(mktemp -d); trap 'rm -rf "$$temp"' EXIT HUP INT TERM; \
 		"$(SWAG)" init $(SWAG_ARGS) -o "$$temp/docs"; \
-		diff -ru docs "$$temp/docs"
+		for file in docs.go swagger.json swagger.yaml; do diff -u "docs/$$file" "$$temp/docs/$$file"; done
 
 check: fmt-check vet test build swagger-check
