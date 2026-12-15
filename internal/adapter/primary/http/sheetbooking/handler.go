@@ -2,14 +2,22 @@ package sheetbooking
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
+	"syscall"
 	"time"
 
 	domainbooking "github.com/MadManJJ/room-reservation-api/internal/core/domain/sheetbooking"
+	chimiddleware "github.com/go-chi/chi/v5/middleware"
+	"google.golang.org/api/googleapi"
 )
 
 type Handler struct {
@@ -147,7 +155,39 @@ func (h *Handler) Weekly(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK, result)
 }
 func (h *Handler) fetchError(w http.ResponseWriter, r *http.Request, err error) {
-	h.logger.ErrorContext(r.Context(), "Google Sheets fetch failed", "error_type", fmt.Sprintf("%T", err))
+	cause := err
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		cause = urlErr.Err
+	}
+	category := "unknown"
+	var upstream *googleapi.Error
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var unknownAuthority x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalidCert x509.CertificateInvalidError
+	var recordHeader tls.RecordHeaderError
+	var network net.Error
+	switch {
+	case errors.As(err, &upstream):
+		category = "upstream_http"
+	case errors.As(err, &dns):
+		category = "dns"
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, syscall.ETIMEDOUT):
+		category = "timeout"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		category = "connection_refused"
+	case errors.As(err, &cert), errors.As(err, &unknownAuthority), errors.As(err, &hostname), errors.As(err, &invalidCert), errors.As(err, &recordHeader):
+		category = "tls"
+	case errors.As(err, &network) && network.Timeout():
+		category = "timeout"
+	}
+	attrs := []any{"error_type", fmt.Sprintf("%T", err), "cause_type", fmt.Sprintf("%T", cause), "failure_category", category, "request_id", chimiddleware.GetReqID(r.Context())}
+	if upstream != nil {
+		attrs = append(attrs, "upstream_status", upstream.Code)
+	}
+	h.logger.ErrorContext(r.Context(), "Google Sheets fetch failed", attrs...)
 	respond(w, http.StatusBadGateway, errorResponse{Error: "failed to fetch sheet bookings"})
 }
 func (h *Handler) query(w http.ResponseWriter, r *http.Request, calendar bool) (domainbooking.Query, bool) {

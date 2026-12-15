@@ -1,16 +1,25 @@
 package sheetbooking
 
 import (
+	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
+	"syscall"
 	"testing"
 
 	domain "github.com/MadManJJ/room-reservation-api/internal/core/domain/sheetbooking"
+	"github.com/go-chi/chi/v5"
+	chimiddleware "github.com/go-chi/chi/v5/middleware"
+	"google.golang.org/api/googleapi"
 )
 
 type rows []domain.Booking
@@ -19,18 +28,63 @@ func (r rows) List(context.Context) ([]domain.Booking, error) { return []domain.
 
 type stubService struct {
 	query domain.Query
+	err   error
 }
 
 func (*stubService) ValidBuilding(string) bool { return true }
 func (s *stubService) List(_ context.Context, query domain.Query) (domain.Page, error) {
 	s.query = query
-	return domain.Page{Items: []domain.Booking{}, Page: query.Page, PageSize: query.PageSize}, nil
+	return domain.Page{Items: []domain.Booking{}, Page: query.Page, PageSize: query.PageSize}, s.err
 }
-func (*stubService) Calendar(context.Context, int, int, string) (domain.CalendarResult, error) {
-	return domain.CalendarResult{Days: []domain.Day{}}, nil
+func (s *stubService) Calendar(context.Context, int, int, string) (domain.CalendarResult, error) {
+	return domain.CalendarResult{Days: []domain.Day{}}, s.err
 }
-func (*stubService) Weekly(context.Context, string, string, string) (domain.WeeklyResult, error) {
-	return domain.WeeklyResult{Rooms: []domain.WeeklyRoom{}}, nil
+func (s *stubService) Weekly(context.Context, string, string, string) (domain.WeeklyResult, error) {
+	return domain.WeeklyResult{Rooms: []domain.WeeklyRoom{}}, s.err
+}
+
+func TestFetchErrorLogsSafeCause(t *testing.T) {
+	const secret = "query-secret"
+	for _, tc := range []struct {
+		name, path, category, errorType, causeType string
+		err                                        error
+		status                                     int
+	}{
+		{"dns", "/api/v1/admin/sheet-bookings", "dns", "*url.Error", "*net.DNSError", &url.Error{Op: "Get", URL: "https://sheets.googleapis.com/?token=" + secret, Err: &net.DNSError{Err: "lookup " + secret, Name: secret}}, 0},
+		{"timeout", "/api/v1/admin/sheet-bookings/calendar?year=2026&month=11", "timeout", "*url.Error", "context.deadlineExceededError", &url.Error{Op: "Get", URL: "https://" + secret, Err: context.DeadlineExceeded}, 0},
+		{"connection refused", "/api/v1/admin/sheet-bookings/weekly?start_date=2026-11-02", "connection_refused", "*url.Error", "syscall.Errno", &url.Error{Op: "Get", URL: "https://" + secret, Err: syscall.ECONNREFUSED}, 0},
+		{"tls", "/api/v1/admin/sheet-bookings", "tls", "*url.Error", "x509.UnknownAuthorityError", &url.Error{Op: "Get", URL: "https://" + secret, Err: x509.UnknownAuthorityError{}}, 0},
+		{"upstream HTTP", "/api/v1/admin/sheet-bookings", "upstream_http", "*googleapi.Error", "*googleapi.Error", &googleapi.Error{Code: 403, Message: secret}, 403},
+		{"unknown", "/api/v1/admin/sheet-bookings", "unknown", "*errors.errorString", "*errors.errorString", errors.New(secret), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			h := New(&stubService{err: tc.err}, slog.New(slog.NewJSONHandler(&output, nil)))
+			router := chi.NewRouter()
+			router.Use(chimiddleware.RequestID)
+			router.Get("/api/v1/admin/sheet-bookings", h.List)
+			router.Get("/api/v1/admin/sheet-bookings/calendar", h.Calendar)
+			router.Get("/api/v1/admin/sheet-bookings/weekly", h.Weekly)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if w.Code != http.StatusBadGateway || strings.TrimSpace(w.Body.String()) != `{"error":"failed to fetch sheet bookings"}` {
+				t.Fatalf("response: %d %s", w.Code, w.Body.String())
+			}
+			if strings.Contains(output.String(), secret) || strings.Contains(w.Body.String(), secret) {
+				t.Fatal("error details leaked into log or response")
+			}
+			var entry map[string]any
+			if err := json.Unmarshal(output.Bytes(), &entry); err != nil {
+				t.Fatal(err)
+			}
+			if entry["failure_category"] != tc.category || entry["error_type"] != tc.errorType || entry["cause_type"] != tc.causeType || entry["request_id"] == "" {
+				t.Fatalf("diagnostic fields: %v", entry)
+			}
+			if tc.status != 0 && entry["upstream_status"] != float64(tc.status) || tc.status == 0 && entry["upstream_status"] != nil {
+				t.Fatalf("upstream status: %v", entry)
+			}
+		})
+	}
 }
 
 func TestHandlerAcceptsServicePort(t *testing.T) {
