@@ -27,7 +27,7 @@ type Config struct {
 	GoogleAllowedSuffix string
 	SpreadsheetID       string
 	SheetRange          string
-	BootstrapAdminEmail string
+	AdminStudentIDs     string
 	OSStudentIDs        string
 	AuthEnabled         bool
 	DBMaxConns          int32
@@ -112,7 +112,7 @@ func Load() (Config, error) {
 	if strings.TrimSpace(c.SheetRange) == "" {
 		return c, fmt.Errorf("GOOGLE_SHEET_RANGE is required")
 	}
-	c.BootstrapAdminEmail = os.Getenv("BOOTSTRAP_ADMIN_EMAIL")
+	c.AdminStudentIDs = os.Getenv("ADMIN_STUDENT_IDS")
 	c.OSStudentIDs = os.Getenv("OS_STUDENT_IDS")
 	c.ShutdownTimeout, err = duration("SHUTDOWN_TIMEOUT", "10s")
 	if err != nil {
@@ -128,15 +128,18 @@ func Load() (Config, error) {
 func LoadBootstrapAdmin() (Config, error) {
 	c := Config{
 		DatabaseURL:         os.Getenv("DATABASE_URL"),
-		BootstrapAdminEmail: os.Getenv("BOOTSTRAP_ADMIN_EMAIL"),
+		AdminStudentIDs:     os.Getenv("ADMIN_STUDENT_IDS"),
 		GoogleAllowedDomain: value("GOOGLE_ALLOWED_DOMAIN", "student.chula.ac.th"),
 		GoogleAllowedSuffix: value("GOOGLE_ALLOWED_SUFFIX", "21"),
+	}
+	if c.GoogleAllowedSuffix == "" {
+		return c, fmt.Errorf("GOOGLE_ALLOWED_SUFFIX must be nonempty")
 	}
 	return c, loadDatabaseSettings(&c)
 }
 
 func LoadBootstrapOS() (Config, error) {
-	c := Config{DatabaseURL: os.Getenv("DATABASE_URL"), OSStudentIDs: os.Getenv("OS_STUDENT_IDS"), GoogleAllowedSuffix: value("GOOGLE_ALLOWED_SUFFIX", "21")}
+	c := Config{DatabaseURL: os.Getenv("DATABASE_URL"), OSStudentIDs: os.Getenv("OS_STUDENT_IDS"), GoogleAllowedDomain: value("GOOGLE_ALLOWED_DOMAIN", "student.chula.ac.th"), GoogleAllowedSuffix: value("GOOGLE_ALLOWED_SUFFIX", "21")}
 	if c.GoogleAllowedSuffix == "" {
 		return c, fmt.Errorf("GOOGLE_ALLOWED_SUFFIX must be nonempty")
 	}

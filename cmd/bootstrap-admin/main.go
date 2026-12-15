@@ -23,19 +23,19 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	ids, err := auth.ParseStudentIDs(c.AdminStudentIDs, c.GoogleAllowedSuffix)
+	if err != nil || len(ids) == 0 {
+		return fmt.Errorf("ADMIN_STUDENT_IDS must be a nonempty comma-separated list of numeric student IDs ending in %s", c.GoogleAllowedSuffix)
+	}
 	pool, err := database.Open(context.Background(), c)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	created, err := auth.BootstrapAdmin(context.Background(), postgres.NewUsers(pool), c.BootstrapAdminEmail, c.GoogleAllowedDomain, c.GoogleAllowedSuffix)
+	changed, err := auth.BootstrapUsers(context.Background(), postgres.NewUsers(pool), ids, "ADMIN", c.GoogleAllowedDomain)
 	if err != nil {
 		return err
 	}
-	if created {
-		fmt.Fprintln(os.Stdout, "bootstrap administrator created")
-		return nil
-	}
-	fmt.Fprintln(os.Stdout, "administrator already exists")
+	fmt.Fprintf(os.Stdout, "ADMIN bootstrap complete: %d rows inserted or updated\n", changed)
 	return nil
 }

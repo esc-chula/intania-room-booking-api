@@ -23,7 +23,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	ids, err := auth.ParseOSStudentIDs(c.OSStudentIDs, c.GoogleAllowedSuffix)
+	ids, err := auth.ParseStudentIDs(c.OSStudentIDs, c.GoogleAllowedSuffix)
 	if err != nil {
 		return fmt.Errorf("OS_STUDENT_IDS must be comma-separated numeric student IDs ending in %s", c.GoogleAllowedSuffix)
 	}
@@ -36,10 +36,10 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
-	changed, err := auth.BootstrapOS(context.Background(), postgres.NewUsers(pool), ids)
+	changed, err := auth.BootstrapUsers(context.Background(), postgres.NewUsers(pool), ids, "OS", c.GoogleAllowedDomain)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stdout, "OS bootstrap complete: %d rows inserted or promoted\n", changed)
+	fmt.Fprintf(os.Stdout, "OS bootstrap complete: %d rows inserted or updated\n", changed)
 	return nil
 }

@@ -9,15 +9,16 @@ import (
 )
 
 type fakeRepository struct {
-	u               user.User
-	admin           user.User
-	resolveEmail    string
-	resolveStudent  string
-	resolveFirst    string
-	resolveLast     string
-	resolveCalls    int
-	createAdminCall int
-	err             error
+	u              user.User
+	resolveEmail   string
+	resolveStudent string
+	resolveFirst   string
+	resolveLast    string
+	resolveCalls   int
+	seedIDs        []string
+	seedRole       string
+	seedDomain     string
+	err            error
 }
 
 func (r *fakeRepository) ResolveGoogleUser(_ context.Context, email, student, first, last string) (user.User, error) {
@@ -25,19 +26,9 @@ func (r *fakeRepository) ResolveGoogleUser(_ context.Context, email, student, fi
 	r.resolveEmail, r.resolveStudent, r.resolveFirst, r.resolveLast = email, student, first, last
 	return r.u, r.err
 }
-func (r *fakeRepository) CreateAdmin(_ context.Context, email string) (user.User, error) {
-	r.createAdminCall++
-	if r.err != nil {
-		return user.User{}, r.err
-	}
-	r.admin = user.User{ID: "admin-id", Email: email, Role: user.RoleAdmin, Active: true}
-	return r.admin, nil
-}
-func (r *fakeRepository) FindAdmin(context.Context) (user.User, error) {
-	if r.admin.ID == "" {
-		return user.User{}, ErrNotFound
-	}
-	return r.admin, nil
+func (r *fakeRepository) SeedUsers(_ context.Context, ids []string, role, domain string) (int, error) {
+	r.seedIDs, r.seedRole, r.seedDomain = ids, role, domain
+	return len(ids), r.err
 }
 func (r *fakeRepository) FindUserByID(context.Context, string) (user.User, error) {
 	return r.u, r.err
@@ -97,62 +88,41 @@ func TestSignInGoogle(t *testing.T) {
 	}
 }
 
-func TestBootstrapAdmin(t *testing.T) {
+func TestBootstrapUsers(t *testing.T) {
 	repo := &fakeRepository{}
 	ctx := context.Background()
-	if _, err := BootstrapAdmin(ctx, repo, "admin@gmail.com", "student.chula.ac.th", "21"); !errors.Is(err, ErrInvalidInput) {
-		t.Fatalf("ineligible admin email: %v", err)
+	for _, role := range []string{user.RoleAdmin, user.RoleOS} {
+		changed, err := BootstrapUsers(ctx, repo, []string{"6500000021"}, role, "STUDENT.CHULA.AC.TH")
+		if err != nil || changed != 1 || repo.seedRole != role || repo.seedDomain != "student.chula.ac.th" {
+			t.Fatalf("bootstrap %s: %+v %v", role, repo, err)
+		}
 	}
-	created, err := BootstrapAdmin(ctx, repo, "6500000021@student.chula.ac.th", "student.chula.ac.th", "21")
-	if err != nil || !created || repo.admin.Role != user.RoleAdmin || repo.createAdminCall != 1 {
-		t.Fatalf("admin not created: %+v %v", repo, err)
+	if _, err := BootstrapUsers(ctx, repo, []string{"6500000021"}, user.RoleUserA, "student.chula.ac.th"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("invalid role accepted: %v", err)
 	}
-	created, err = BootstrapAdmin(ctx, repo, "", "student.chula.ac.th", "21")
-	if err != nil || created || repo.createAdminCall != 1 {
-		t.Fatalf("second admin created: %+v %v", repo, err)
+	if changed, err := BootstrapUsers(ctx, nil, nil, user.RoleOS, "student.chula.ac.th"); err != nil || changed != 0 {
+		t.Fatalf("empty bootstrap: %d %v", changed, err)
 	}
 }
 
-func TestParseOSStudentIDs(t *testing.T) {
-	ids, err := ParseOSStudentIDs("6730000021, 6720000021,6730000021", "21")
+func TestParseStudentIDs(t *testing.T) {
+	ids, err := ParseStudentIDs("6730000021, 6720000021,6730000021", "21")
 	if err != nil || len(ids) != 2 || ids[0] != "6730000021" || ids[1] != "6720000021" {
 		t.Fatalf("parse: %v %v", ids, err)
 	}
-	if ids, err = ParseOSStudentIDs("", "21"); err != nil || len(ids) != 0 {
+	if ids, err = ParseStudentIDs("", "21"); err != nil || len(ids) != 0 {
 		t.Fatalf("empty: %v %v", ids, err)
 	}
 	for _, raw := range []string{"john21", "6730000022", "6730000021,", "6730000021,,6720000021"} {
-		if _, err := ParseOSStudentIDs(raw, "21"); !errors.Is(err, ErrInvalidInput) {
+		if _, err := ParseStudentIDs(raw, "21"); !errors.Is(err, ErrInvalidInput) {
 			t.Fatalf("accepted %q", raw)
 		}
 	}
 }
 
-type fakeOSSeeder struct {
-	ids []string
-	err error
-}
-
-func (r *fakeOSSeeder) SeedOSUsers(_ context.Context, ids []string) (int, error) {
-	r.ids = ids
-	return len(ids), r.err
-}
-
-func TestBootstrapOS(t *testing.T) {
-	ids, err := ParseOSStudentIDs("6730000021, 6720000021,6730000021", "21")
-	if err != nil {
-		t.Fatal(err)
-	}
-	repo := &fakeOSSeeder{}
-	changed, err := BootstrapOS(context.Background(), repo, ids)
-	if err != nil || changed != 2 || len(repo.ids) != 2 {
-		t.Fatalf("bootstrap OS: changed=%d ids=%v err=%v", changed, repo.ids, err)
-	}
-	if changed, err := BootstrapOS(context.Background(), nil, nil); err != nil || changed != 0 {
-		t.Fatalf("empty bootstrap: changed=%d err=%v", changed, err)
-	}
-	repo.err = ErrIdentityConflict
-	if _, err := BootstrapOS(context.Background(), repo, ids); !errors.Is(err, ErrIdentityConflict) {
+func TestBootstrapUsersRepositoryError(t *testing.T) {
+	repo := &fakeRepository{err: ErrIdentityConflict}
+	if _, err := BootstrapUsers(context.Background(), repo, []string{"6730000021"}, user.RoleOS, "student.chula.ac.th"); !errors.Is(err, ErrIdentityConflict) {
 		t.Fatalf("repository error: %v", err)
 	}
 }

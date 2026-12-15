@@ -17,13 +17,8 @@ type UserRepository interface {
 	FindUserByID(context.Context, string) (user.User, error)
 }
 
-type AdminBootstrapRepository interface {
-	CreateAdmin(context.Context, string) (user.User, error)
-	FindAdmin(context.Context) (user.User, error)
-}
-
-type OSBootstrapRepository interface {
-	SeedOSUsers(context.Context, []string) (int, error)
+type BootstrapRepository interface {
+	SeedUsers(context.Context, []string, string, string) (int, error)
 }
 
 type Tokens interface {

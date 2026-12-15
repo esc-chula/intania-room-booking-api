@@ -31,12 +31,6 @@ func (r *googleRepository) ResolveGoogleUser(_ context.Context, _, _, _, _ strin
 	r.calls++
 	return r.u, nil
 }
-func (r *googleRepository) CreateAdmin(context.Context, string) (user.User, error) {
-	return user.User{}, nil
-}
-func (r *googleRepository) FindAdmin(context.Context) (user.User, error) {
-	return user.User{}, domainauth.ErrNotFound
-}
 func (r *googleRepository) FindUserByID(context.Context, string) (user.User, error) {
 	return r.u, nil
 }

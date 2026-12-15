@@ -104,91 +104,103 @@ func TestUsersIntegration(t *testing.T) {
 	}
 }
 
-func TestPreloadedOSAndConflicts(t *testing.T) {
+func TestBootstrapUsersIntegration(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	repo := NewUsers(pool)
-	changed, err := repo.SeedOSUsers(ctx, []string{"6730000021"})
+	domain := "student.chula.ac.th"
+	changed, err := repo.SeedUsers(ctx, []string{"6730000021", "6740000021"}, user.RoleOS, domain)
+	if err != nil || changed != 2 {
+		t.Fatalf("seed OS: %d %v", changed, err)
+	}
+	changed, err = repo.SeedUsers(ctx, []string{"6780000021"}, user.RoleAdmin, domain)
 	if err != nil || changed != 1 {
-		t.Fatalf("seed: %d %v", changed, err)
+		t.Fatalf("seed new ADMIN: %d %v", changed, err)
 	}
-	var preloadedID string
-	var email *string
-	if err := pool.QueryRow(ctx, `SELECT id::text, email FROM users WHERE student_id = '6730000021'`).Scan(&preloadedID, &email); err != nil || email != nil {
-		t.Fatalf("preloaded profile is not null: %v %v", email, err)
+	var first, last *string
+	if err := pool.QueryRow(ctx, `SELECT first_name, last_name FROM users WHERE student_id = '6730000021'`).Scan(&first, &last); err != nil || first != nil || last != nil {
+		t.Fatalf("new names: %v %v %v", first, last, err)
 	}
-	u, err := repo.ResolveGoogleUser(ctx, "6730000021@student.chula.ac.th", "6730000021", "OS", "")
-	if err != nil || u.ID != preloadedID || u.Role != user.RoleOS || u.FirstName != "OS" || u.LastName != "" || u.Email != "6730000021@student.chula.ac.th" {
-		t.Fatalf("OS login: %+v %v", u, err)
+	if err := pool.QueryRow(ctx, `SELECT first_name, last_name FROM users WHERE student_id = '6780000021'`).Scan(&first, &last); err != nil || first != nil || last != nil {
+		t.Fatalf("new ADMIN names: %v %v %v", first, last, err)
 	}
-	u, err = repo.ResolveGoogleUser(ctx, u.Email, u.StudentID, "Changed", "Student")
-	if err != nil || u.ID != preloadedID || u.Role != user.RoleOS || u.FirstName != "OS" || u.LastName != "Student" {
-		t.Fatalf("later OS profile fill: %+v %v", u, err)
+	osUser, err := repo.ResolveGoogleUser(ctx, "6730000021@student.chula.ac.th", "6730000021", "OS", "")
+	if err != nil || osUser.Role != user.RoleOS || osUser.FirstName != "OS" || osUser.Email != "6730000021@student.chula.ac.th" {
+		t.Fatalf("OS login: %+v %v", osUser, err)
 	}
-	if changed, err := repo.SeedOSUsers(ctx, []string{"6730000021"}); err != nil || changed != 0 {
-		t.Fatalf("repeat OS seed: %d %v", changed, err)
+	osUser, err = repo.ResolveGoogleUser(ctx, osUser.Email, osUser.StudentID, "Changed", "Student")
+	if err != nil || osUser.FirstName != "OS" || osUser.LastName != "Student" {
+		t.Fatalf("OS name fill: %+v %v", osUser, err)
 	}
-	again, err := repo.ResolveGoogleUser(ctx, u.Email, u.StudentID, "Changed", "Changed")
-	if err != nil || again != u {
-		t.Fatalf("existing OS profile changed: %+v %v", again, err)
+	changed, err = repo.SeedUsers(ctx, []string{"6730000021", "6740000021"}, user.RoleAdmin, domain)
+	if err != nil || changed != 2 {
+		t.Fatalf("promote ADMIN: %d %v", changed, err)
 	}
-	if changed, err := repo.SeedOSUsers(ctx, []string{"6740000021"}); err != nil || changed != 1 {
-		t.Fatalf("second OS seed: %d %v", changed, err)
+	changed, err = repo.SeedUsers(ctx, []string{"6730000021", "6740000021"}, user.RoleOS, domain)
+	if err != nil || changed != 0 {
+		t.Fatalf("ADMIN demoted: %d %v", changed, err)
 	}
-	if _, err := pool.Exec(ctx, `UPDATE users SET first_name = 'Existing' WHERE student_id = '6740000021'`); err != nil {
-		t.Fatal(err)
+	admin, err := repo.ResolveGoogleUser(ctx, "6740000021@student.chula.ac.th", "6740000021", "Admin", "Surname")
+	if err != nil || admin.Role != user.RoleAdmin || admin.FirstName != "Admin" || admin.LastName != "Surname" {
+		t.Fatalf("ADMIN login: %+v %v", admin, err)
 	}
-	partial, err := repo.ResolveGoogleUser(ctx, "6740000021@student.chula.ac.th", "6740000021", "Google", "Surname")
-	if err != nil || partial.Role != user.RoleOS || partial.FirstName != "Existing" || partial.LastName != "Surname" {
-		t.Fatalf("preloaded OS name overwritten: %+v %v", partial, err)
+	admin, err = repo.ResolveGoogleUser(ctx, admin.Email, admin.StudentID, "Changed", "Changed")
+	if err != nil || admin.FirstName != "Admin" || admin.LastName != "Surname" {
+		t.Fatalf("ADMIN names overwritten: %+v %v", admin, err)
 	}
-	if _, err := repo.ResolveGoogleUser(ctx, "other21@student.chula.ac.th", "6730000021", "", ""); !errors.Is(err, auth.ErrIdentityConflict) {
-		t.Fatalf("student ID mismatch accepted: %v", err)
-	}
-	other, err := repo.ResolveGoogleUser(ctx, "another21@student.chula.ac.th", "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.ResolveGoogleUser(ctx, other.Email, "6730000021", "", ""); !errors.Is(err, auth.ErrIdentityConflict) {
-		t.Fatalf("email/student split accepted: %v", err)
-	}
-	if _, err := pool.Exec(ctx, `UPDATE users SET active = false WHERE id = $1::uuid`, u.ID); err != nil {
-		t.Fatal(err)
-	}
-	if disabled, err := repo.FindUserByID(ctx, u.ID); err != nil || disabled.Active {
-		t.Fatalf("disabled user: %+v %v", disabled, err)
+	changed, err = repo.SeedUsers(ctx, []string{"6730000021", "6740000021"}, user.RoleAdmin, domain)
+	if err != nil || changed != 0 {
+		t.Fatalf("repeat ADMIN: %d %v", changed, err)
 	}
 }
 
-func TestOSBootstrapAndAdmin(t *testing.T) {
+func TestBootstrapExistingUsersAndConflicts(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	repo := NewUsers(pool)
-	admin, err := repo.CreateAdmin(ctx, "6500000021@student.chula.ac.th")
-	if err != nil || admin.Role != user.RoleAdmin {
-		t.Fatalf("admin create: %+v %v", admin, err)
+	domain := "student.chula.ac.th"
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, student_id, first_name, role) VALUES (gen_random_uuid(), '6790000021', 'Preserved', 'USER_B')`); err != nil {
+		t.Fatal(err)
 	}
-	if found, err := repo.FindAdmin(ctx); err != nil || found != admin {
-		t.Fatalf("find admin: %+v %v", found, err)
+	changed, err := repo.SeedUsers(ctx, []string{"6790000021"}, user.RoleOS, domain)
+	if err != nil || changed != 1 {
+		t.Fatalf("student-only match: %d %v", changed, err)
 	}
-	if _, err := repo.CreateAdmin(ctx, admin.Email); !errors.Is(err, auth.ErrIdentityConflict) {
-		t.Fatalf("duplicate admin accepted: %v", err)
+	matched, err := repo.ResolveGoogleUser(ctx, "6790000021@student.chula.ac.th", "6790000021", "Changed", "Last")
+	if err != nil || matched.Role != user.RoleOS || matched.Email != "6790000021@student.chula.ac.th" || matched.FirstName != "Preserved" || matched.LastName != "Last" {
+		t.Fatalf("student-only login: %+v %v", matched, err)
 	}
-	member, err := repo.ResolveGoogleUser(ctx, "6720000021@student.chula.ac.th", "6720000021", "", "")
-	if err != nil || member.Role != user.RoleUserA {
-		t.Fatalf("create member: %+v %v", member, err)
+	var existingID string
+	if err := pool.QueryRow(ctx, `INSERT INTO users (id, email, first_name, phone, role, active) VALUES (gen_random_uuid(), '6720000021@STUDENT.CHULA.AC.TH', 'Existing', '123', 'USER_A', false) RETURNING id::text`).Scan(&existingID); err != nil {
+		t.Fatal(err)
 	}
-	if changed, err := repo.SeedOSUsers(ctx, []string{"6500000021", "6720000021", "6730000021"}); err != nil || changed != 2 {
-		t.Fatalf("OS seed: %d %v", changed, err)
+	changed, err = repo.SeedUsers(ctx, []string{"6720000021"}, user.RoleAdmin, domain)
+	if err != nil || changed != 1 {
+		t.Fatalf("email-only match: %d %v", changed, err)
 	}
-	if changed, err := repo.SeedOSUsers(ctx, []string{"6500000021", "6720000021", "6730000021"}); err != nil || changed != 0 {
-		t.Fatalf("OS seed not idempotent: %d %v", changed, err)
+	var id, student, email, name, phone, role string
+	var active bool
+	if err := pool.QueryRow(ctx, `SELECT id::text, student_id, email, first_name, phone, role::text, active FROM users WHERE id = $1::uuid`, existingID).Scan(&id, &student, &email, &name, &phone, &role, &active); err != nil || id != existingID || student != "6720000021" || email != "6720000021@STUDENT.CHULA.AC.TH" || name != "Existing" || phone != "123" || role != user.RoleAdmin || active {
+		t.Fatalf("existing row changed incorrectly: %s %s %s %s %s %s %v %v", id, student, email, name, phone, role, active, err)
 	}
-	if got, err := repo.FindUserByID(ctx, admin.ID); err != nil || got.Role != user.RoleAdmin {
-		t.Fatalf("admin demoted: %+v %v", got, err)
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, student_id, email, role) VALUES (gen_random_uuid(), '6750000021', 'other21@student.chula.ac.th', 'USER_A')`); err != nil {
+		t.Fatal(err)
 	}
-	if got, err := repo.FindUserByID(ctx, member.ID); err != nil || got.Role != user.RoleOS {
-		t.Fatalf("member not promoted: %+v %v", got, err)
+	if _, err := repo.SeedUsers(ctx, []string{"6760000021", "6750000021"}, user.RoleOS, domain); !errors.Is(err, auth.ErrIdentityConflict) {
+		t.Fatalf("mismatched email accepted: %v", err)
+	}
+	var count int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE student_id = '6760000021'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("partial batch committed: %d %v", count, err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, email, role) VALUES (gen_random_uuid(), '6770000021@student.chula.ac.th', 'USER_A')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, student_id, role) VALUES (gen_random_uuid(), '6770000021', 'USER_A')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.SeedUsers(ctx, []string{"6770000021"}, user.RoleAdmin, domain); !errors.Is(err, auth.ErrIdentityConflict) {
+		t.Fatalf("split identity accepted: %v", err)
 	}
 }
 

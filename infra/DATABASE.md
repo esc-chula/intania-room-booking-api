@@ -29,7 +29,7 @@ Optional repository variables control Cloud Run runtime settings. If unset, Terr
 | `GOOGLE_ALLOWED_DOMAIN` | `student.chula.ac.th` |
 | `GOOGLE_ALLOWED_SUFFIX` | `21` |
 
-Terraform sets `HTTP_ADDR=:8080` to match the Cloud Run container port. Runtime secrets (`DATABASE_URL`, `JWT_SECRET`, and `GOOGLE_CLIENT_SECRET`) remain in Secret Manager. `BOOTSTRAP_ADMIN_EMAIL` and `OS_STUDENT_IDS` are only used by the bootstrap jobs; Cloud Run uses its attached identity instead of `GOOGLE_APPLICATION_CREDENTIALS`.
+Terraform sets `HTTP_ADDR=:8080` to match the Cloud Run container port. Runtime secrets (`DATABASE_URL`, `JWT_SECRET`, and `GOOGLE_CLIENT_SECRET`) remain in Secret Manager. `ADMIN_STUDENT_IDS` and `OS_STUDENT_IDS` are only used by the bootstrap jobs; Cloud Run uses its attached identity instead of `GOOGLE_APPLICATION_CREDENTIALS`.
 
 In GitHub environment **infra-apply**, add these environment secrets:
 
@@ -40,7 +40,7 @@ In GitHub environment **infra-apply**, add these environment secrets:
 In GitHub environment **database-production**, add:
 
 - `DATABASE_ADMIN_URL`: `postgresql://postgres:ENCODED_POSTGRES_PASSWORD@127.0.0.1:5433/room_booking?sslmode=disable`. The workflow opens an authenticated encrypted Cloud SQL Auth Proxy on the GitHub runner's localhost port 5433. Percent-encode special characters in the password. This URL is different from `RUNTIME_DATABASE_URL`, which uses the Cloud Run socket.
-- `BOOTSTRAP_ADMIN_EMAIL`: eligible student email ending in `21` for initial administrator creation.
+- `ADMIN_STUDENT_IDS`: comma-separated numeric student IDs ending in `21` to create or promote administrators.
 - `OS_STUDENT_IDS`: comma-separated student IDs ending in `21`; update it before running bootstrap OS when membership changes.
 
 Never put these values into Terraform variables, manually typed commands, logs, or repository variables. Goose receives the database URL as an argument on the isolated GitHub runner. Set the `postgres` password in the Cloud SQL console. To create a restricted `room_app` entirely in the browser, open Cloud SQL Studio as `postgres` and run this in the `room_booking` database:
@@ -68,7 +68,7 @@ In Cloud SQL, set the `postgres` user's password, then create `room_app` with a 
 
 ## 3. Migrate, bootstrap, and grant runtime access
 
-Run **migrate-up**, then **bootstrap-admin** and **bootstrap-os**, approving each `database-production` job. They connect as the postgres administrator using a temporary proxy. Admin bootstrap creates an administrator only when one does not already exist; an empty OS list adds nobody. The workflows use the current `main` commit and are serialized with releases and infrastructure changes. Run **migrate-up** again before releasing API code that uses a newer migration, including the temporary OAuth state table.
+Run **migrate-up**, then **bootstrap-admin** and **bootstrap-os**, approving each `database-production` job. They connect as the postgres administrator using a temporary proxy. Admin bootstrap creates or promotes every listed administrator; an empty OS list adds nobody. The workflows use the current `main` commit and are serialized with releases and infrastructure changes. Run **migrate-up** again before releasing API code that uses a newer migration, including the temporary OAuth state table.
 
 In Cloud SQL Studio, connect as `postgres` to `room_booking` and grant the API's login role access through its `room_app_runtime` membership. Run this after both migrations and before enabling Cloud Run. The API currently uses only `users` and `oauth_states`; the bootstrap workflows use the separate `postgres` administrator connection:
 

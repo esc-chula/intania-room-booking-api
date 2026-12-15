@@ -9,7 +9,7 @@ import (
 
 func defaults(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{"APP_ENV", "HTTP_ADDR", "LOG_LEVEL", "BOOTSTRAP_ADMIN_EMAIL", "OS_STUDENT_IDS", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URL", "FRONTEND_URL", "AUTH_COOKIE_SAME_SITE", "GOOGLE_ALLOWED_DOMAIN", "GOOGLE_ALLOWED_SUFFIX", "DB_MAX_CONNS", "DB_MIN_CONNS", "DB_CONNECT_TIMEOUT", "SHUTDOWN_TIMEOUT"} {
+	for _, key := range []string{"APP_ENV", "HTTP_ADDR", "LOG_LEVEL", "ADMIN_STUDENT_IDS", "OS_STUDENT_IDS", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URL", "FRONTEND_URL", "AUTH_COOKIE_SAME_SITE", "GOOGLE_ALLOWED_DOMAIN", "GOOGLE_ALLOWED_SUFFIX", "DB_MAX_CONNS", "DB_MIN_CONNS", "DB_CONNECT_TIMEOUT", "SHUTDOWN_TIMEOUT"} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
 			t.Fatal(err)
@@ -27,7 +27,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.AppEnv != "development" || c.HTTPAddr != ":8080" || c.FrontendURL != "http://localhost:3000" || c.AuthCookieSameSite != http.SameSiteLaxMode || !c.AuthEnabled || c.BootstrapAdminEmail != "" || c.OSStudentIDs != "" || c.GoogleAllowedDomain != "student.chula.ac.th" || c.GoogleAllowedSuffix != "21" || c.DBMaxConns != 10 || c.DBMinConns != 0 || c.DBConnectTimeout != 5*time.Second || c.ShutdownTimeout != 10*time.Second {
+	if c.AppEnv != "development" || c.HTTPAddr != ":8080" || c.FrontendURL != "http://localhost:3000" || c.AuthCookieSameSite != http.SameSiteLaxMode || !c.AuthEnabled || c.AdminStudentIDs != "" || c.OSStudentIDs != "" || c.GoogleAllowedDomain != "student.chula.ac.th" || c.GoogleAllowedSuffix != "21" || c.DBMaxConns != 10 || c.DBMinConns != 0 || c.DBConnectTimeout != 5*time.Second || c.ShutdownTimeout != 10*time.Second {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 }
@@ -80,7 +80,7 @@ func TestOverrides(t *testing.T) {
 	t.Setenv("SHUTDOWN_TIMEOUT", "15s")
 	t.Setenv("GOOGLE_SPREADSHEET_ID", "another-spreadsheet")
 	t.Setenv("GOOGLE_SHEET_RANGE", "Other!A1:AM")
-	t.Setenv("BOOTSTRAP_ADMIN_EMAIL", "6500000021@student.chula.ac.th")
+	t.Setenv("ADMIN_STUDENT_IDS", "6500000021")
 	t.Setenv("OS_STUDENT_IDS", "6730000021,6720000021")
 	t.Setenv("GOOGLE_CLIENT_ID", "test-client")
 	t.Setenv("GOOGLE_CLIENT_SECRET", "test-secret")
@@ -90,7 +90,7 @@ func TestOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.AppEnv != "production" || c.HTTPAddr != "127.0.0.1:9000" || c.FrontendURL != "https://app.other.example" || c.AuthCookieSameSite != http.SameSiteNoneMode || c.LogLevel.String() != "DEBUG" || c.SpreadsheetID != "another-spreadsheet" || c.SheetRange != "Other!A1:AM" || c.BootstrapAdminEmail != "6500000021@student.chula.ac.th" || c.OSStudentIDs != "6730000021,6720000021" || c.DBMaxConns != 20 || c.DBMinConns != 2 || c.DBConnectTimeout != 3*time.Second || c.ShutdownTimeout != 15*time.Second {
+	if c.AppEnv != "production" || c.HTTPAddr != "127.0.0.1:9000" || c.FrontendURL != "https://app.other.example" || c.AuthCookieSameSite != http.SameSiteNoneMode || c.LogLevel.String() != "DEBUG" || c.SpreadsheetID != "another-spreadsheet" || c.SheetRange != "Other!A1:AM" || c.AdminStudentIDs != "6500000021" || c.OSStudentIDs != "6730000021,6720000021" || c.DBMaxConns != 20 || c.DBMinConns != 2 || c.DBConnectTimeout != 3*time.Second || c.ShutdownTimeout != 15*time.Second {
 		t.Fatalf("overrides not applied: %+v", c)
 	}
 }
@@ -146,12 +146,12 @@ func TestLoadBootstrapAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.BootstrapAdminEmail != "" || c.DatabaseURL == "" || c.DBMaxConns != 10 || c.DBMinConns != 0 || c.DBConnectTimeout != 5*time.Second {
+	if c.AdminStudentIDs != "" || c.DatabaseURL == "" || c.DBMaxConns != 10 || c.DBMinConns != 0 || c.DBConnectTimeout != 5*time.Second {
 		t.Fatalf("unexpected bootstrap config: %+v", c)
 	}
-	t.Setenv("BOOTSTRAP_ADMIN_EMAIL", "6500000021@student.chula.ac.th")
+	t.Setenv("ADMIN_STUDENT_IDS", "6500000021")
 	c, err = LoadBootstrapAdmin()
-	if err != nil || c.BootstrapAdminEmail != "6500000021@student.chula.ac.th" {
+	if err != nil || c.AdminStudentIDs != "6500000021" {
 		t.Fatalf("bootstrap config override: %+v %v", c, err)
 	}
 }

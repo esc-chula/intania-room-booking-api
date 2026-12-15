@@ -13,12 +13,11 @@ import (
 const TokenLifetime = time.Hour
 
 var (
-	ErrInvalidInput              = errors.New("invalid input")
-	ErrIneligible                = errors.New("Google account is not eligible")
-	ErrIdentityConflict          = errors.New("email and student ID belong to different users")
-	ErrNotFound                  = errors.New("user not found")
-	ErrUnauthorized              = errors.New("invalid credentials or token")
-	ErrBootstrapAdminEmailExists = errors.New("bootstrap admin email belongs to a non-admin user")
+	ErrInvalidInput     = errors.New("invalid input")
+	ErrIneligible       = errors.New("Google account is not eligible")
+	ErrIdentityConflict = errors.New("email and student ID belong to different users")
+	ErrNotFound         = errors.New("user not found")
+	ErrUnauthorized     = errors.New("invalid credentials or token")
 )
 
 type service struct {
@@ -78,28 +77,6 @@ func numericStudentID(id string) bool {
 	return true
 }
 
-func BootstrapAdmin(ctx context.Context, repository AdminBootstrapRepository, email, allowedDomain, allowedSuffix string) (bool, error) {
-	if _, err := repository.FindAdmin(ctx); err == nil {
-		return false, nil
-	} else if !errors.Is(err, ErrNotFound) {
-		return false, err
-	}
-	email = strings.ToLower(strings.TrimSpace(email))
-	if !EligibleGoogleEmail(email, allowedDomain, true, allowedDomain, allowedSuffix) {
-		return false, ErrInvalidInput
-	}
-	if _, err := repository.CreateAdmin(ctx, email); err != nil {
-		if errors.Is(err, ErrIdentityConflict) {
-			if _, findErr := repository.FindAdmin(ctx); findErr == nil {
-				return false, nil
-			}
-			return false, ErrBootstrapAdminEmailExists
-		}
-		return false, err
-	}
-	return true, nil
-}
-
 func (s *service) Authenticate(ctx context.Context, token string) (user.User, error) {
 	id, err := s.tokens.Verify(token)
 	if err != nil {
@@ -120,8 +97,8 @@ func (s *service) result(u user.User) (Result, error) {
 	return Result{AccessToken: token, TokenType: "Bearer", ExpiresIn: int(TokenLifetime.Seconds()), User: u}, nil
 }
 
-// ParseOSStudentIDs validates the entire allowlist before the bootstrap command writes anything.
-func ParseOSStudentIDs(raw, suffix string) ([]string, error) {
+// ParseStudentIDs validates the entire list before the bootstrap command writes anything.
+func ParseStudentIDs(raw, suffix string) ([]string, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil
 	}
@@ -140,10 +117,13 @@ func ParseOSStudentIDs(raw, suffix string) ([]string, error) {
 	return ids, nil
 }
 
-// BootstrapOS persists IDs that ParseOSStudentIDs has validated.
-func BootstrapOS(ctx context.Context, repository OSBootstrapRepository, ids []string) (int, error) {
+// BootstrapUsers persists validated IDs with one of the two privileged roles.
+func BootstrapUsers(ctx context.Context, repository BootstrapRepository, ids []string, role, domain string) (int, error) {
+	if role != user.RoleAdmin && role != user.RoleOS || strings.TrimSpace(domain) == "" {
+		return 0, ErrInvalidInput
+	}
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	return repository.SeedOSUsers(ctx, ids)
+	return repository.SeedUsers(ctx, ids, role, strings.ToLower(domain))
 }

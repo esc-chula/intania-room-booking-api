@@ -59,14 +59,6 @@ func (r *authRepository) ResolveGoogleUser(context.Context, string, string, stri
 	return r.current, nil
 }
 
-func (r *authRepository) CreateAdmin(context.Context, string) (user.User, error) {
-	return user.User{}, nil
-}
-
-func (r *authRepository) FindAdmin(context.Context) (user.User, error) {
-	return user.User{}, auth.ErrNotFound
-}
-
 func (r *authRepository) FindUserByID(_ context.Context, id string) (user.User, error) {
 	if r.users != nil {
 		u, ok := r.users[id]
