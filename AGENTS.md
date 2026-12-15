@@ -116,13 +116,13 @@ Important multi-step writes must be atomic. Creating a request and its room rese
 
 ## Booking, Availability & Audit Requirements
 
-A `booking_request` contains multiple `booking_rooms`. Each room reservation has its own room, `start_at`, `end_at`, status, attendee count, and remark; do not flatten the model into one shared room or time slot.
+A `booking_request` contains multiple `booking_occurrences`. Each occurrence has its own room, `start_at`, `end_at`, attendee count, and remark; do not flatten the model into one shared room or time slot. `booking_requests.status` is the single status for the entire request. Occurrences do not have independent statuses.
 
-Pending reservations may overlap. Conflict becomes authoritative at approval: if another approved reservation overlaps the same room/time, return HTTP 409. OS must cancel the approved reservation before replacing it. Keep this policy in the booking service and repository so it can change without scattering rules across handlers.
+Occurrences belonging to pending requests may overlap. Conflict becomes authoritative at approval: if an occurrence on another approved request overlaps the same room/time, return HTTP 409. OS must cancel the approved request before replacing it. Keep this policy in the booking service and repository so it can change without scattering rules across handlers.
 
 Availability should expose approved bookings, pending requests, opening hours, and special date overrides. It is informational: seeing an overlap does not itself prevent submission. The planned 14-day advance rule and other detailed policies must follow the current specification; do not invent missing semantics.
 
-Important OS actions should append audit history: approval, rejection, cancellation of approved bookings, room modification/disabling, and rule/opening-hour changes. Avoid casual update/delete CRUD for audit logs.
+Important OS actions should append audit history: approval, rejection, cancellation of approved requests, room modification/disabling, and rule/opening-hour changes. Avoid casual update/delete CRUD for audit logs.
 
 ## HTTP, Swagger & Health Contracts
 
