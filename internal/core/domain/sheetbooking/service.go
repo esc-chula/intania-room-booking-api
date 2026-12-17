@@ -50,6 +50,9 @@ func parseMinute(s string) (int, bool) {
 func parse(rows []Booking) []parsed {
 	out := make([]parsed, 0, len(rows))
 	for _, b := range rows {
+		if strings.EqualFold(strings.TrimSpace(b.Status), "timeline") {
+			continue
+		}
 		p := parsed{booking: b}
 		p.start, _ = parseDate(b.StartDate)
 		p.end, _ = parseDate(b.EndDate)
@@ -62,7 +65,7 @@ func parse(rows []Booking) []parsed {
 	}
 	return out
 }
-func active(s string) bool { return s != "cancelled" && s != "unknown" }
+func active(s string) bool { return s != "cancelled" }
 func sameRoom(a, b string) bool {
 	return strings.TrimSpace(a) == strings.TrimSpace(b) && strings.TrimSpace(a) != ""
 }
@@ -142,12 +145,8 @@ func (s *service) Calendar(ctx context.Context, year, month int, building string
 				counts.Approved++
 			case "cancelled":
 				counts.Cancelled++
-			case "submitted":
-				counts.Submitted++
-			case "timeline":
-				counts.Timeline++
-			case "needs_revision":
-				counts.NeedsRevision++
+			case "pending":
+				counts.Pending++
 			}
 			if active(p.booking.Status) && p.validTime {
 				todays = append(todays, i)

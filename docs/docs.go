@@ -51,7 +51,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "approved, cancelled, submitted, timeline, needs_revision, or conflicted",
+                        "description": "approved, pending, cancelled, or conflicted",
                         "name": "status",
                         "in": "query"
                     },
@@ -494,13 +494,7 @@ const docTemplate = `{
                 "conflicted": {
                     "type": "integer"
                 },
-                "needs_revision": {
-                    "type": "integer"
-                },
-                "submitted": {
-                    "type": "integer"
-                },
-                "timeline": {
+                "pending": {
                     "type": "integer"
                 }
             }

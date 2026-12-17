@@ -28,10 +28,8 @@ type Page struct {
 
 type Counts struct {
 	Approved      int `json:"approved"`
+	Pending       int `json:"pending"`
 	Cancelled     int `json:"cancelled"`
-	Submitted     int `json:"submitted"`
-	Timeline      int `json:"timeline"`
-	NeedsRevision int `json:"needs_revision"`
 	Conflicted    int `json:"conflicted"`
 }
 

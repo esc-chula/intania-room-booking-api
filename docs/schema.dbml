@@ -15,7 +15,6 @@ Enum booking_type {
 Enum booking_status {
   PENDING
   APPROVED
-  REJECTED
   CANCELLED
 }
 

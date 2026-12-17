@@ -42,7 +42,7 @@ func New(service domainbooking.Service, logger *slog.Logger) *Handler {
 // @Param year query int false "Calendar year; requires month"
 // @Param month query int false "Month 1-12; requires year"
 // @Param building query string false "Building name from the room catalog"
-// @Param status query string false "approved, cancelled, submitted, timeline, needs_revision, or conflicted"
+// @Param status query string false "approved, pending, cancelled, or conflicted"
 // @Param page query int false "Page number, default 1"
 // @Param page_size query int false "Page size, default 20, maximum 100"
 // @Success 200 {object} domainbooking.Page
@@ -219,7 +219,7 @@ func (h *Handler) query(w http.ResponseWriter, r *http.Request, calendar bool) (
 		}
 	} else {
 		switch q.Status {
-		case "", "approved", "cancelled", "submitted", "timeline", "needs_revision", "conflicted":
+		case "", "approved", "pending", "cancelled", "conflicted":
 		default:
 			return bad()
 		}

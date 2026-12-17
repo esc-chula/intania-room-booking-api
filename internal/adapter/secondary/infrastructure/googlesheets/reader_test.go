@@ -61,7 +61,7 @@ func TestList(t *testing.T) {
 				if b := bookings[0]; b.ID != "123" || b.Title != "Event" || b.Name != "Requester" || b.Room != "Room A" || b.StartDate != "2026-11-04" || b.EndDate != "2026-11-04" || b.StartTime != "09:00" || b.EndTime != "10:00" || b.Status != "approved" {
 					t.Fatalf("wrong column mapping: %+v", b)
 				}
-				if b := bookings[1]; b.ID != "456" || b.Name != "" || b.Room != "" || b.StartDate != "" || b.EndDate != "" || b.StartTime != "" || b.EndTime != "" || b.Status != "unknown" {
+				if b := bookings[1]; b.ID != "456" || b.Name != "" || b.Room != "" || b.StartDate != "" || b.EndDate != "" || b.StartTime != "" || b.EndTime != "" || b.Status != "pending" {
 					t.Fatalf("short row not preserved: %+v", b)
 				}
 			}
@@ -70,7 +70,7 @@ func TestList(t *testing.T) {
 }
 
 func TestStatus(t *testing.T) {
-	for input, want := range map[string]string{"อนุมัติแล้ว": "approved", "ยกเลิกเอกสาร": "cancelled", "ส่งเอกสารแล้ว": "submitted", "ลง TIMELINE แล้ว": "timeline", "แก้ไขเอกสาร": "needs_revision", "other": "unknown"} {
+	for input, want := range map[string]string{"อนุมัติแล้ว": "approved", "ยกเลิกเอกสาร": "cancelled", "ส่งเอกสารแล้ว": "pending", "ลง TIMELINE แล้ว": "pending", "แก้ไขเอกสาร": "pending", "other": "pending"} {
 		if got := status(input); got != want {
 			t.Errorf("%q: %q", input, got)
 		}

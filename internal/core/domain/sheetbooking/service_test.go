@@ -11,7 +11,7 @@ func (f fakeReader) List(context.Context) ([]Booking, error) { return []Booking(
 func TestCalendarAndList(t *testing.T) {
 	rows := fakeReader{
 		{ID: "1", Room: "ENG 100/A", StartDate: "31/7/2026", EndDate: "2/8/2026", StartTime: "09:00", EndTime: "11:00", Status: "approved"},
-		{ID: "2", Room: "ENG 100/A", StartDate: "2026-08-01", EndDate: "2026-08-01", StartTime: "10:00", EndTime: "12:00", Status: "submitted"},
+		{ID: "2", Room: "ENG 100/A", StartDate: "2026-08-01", EndDate: "2026-08-01", StartTime: "10:00", EndTime: "12:00", Status: "pending"},
 		{ID: "3", Room: "ENG 100/A", StartDate: "2026-08-01", EndDate: "2026-08-01", StartTime: "12:00", EndTime: "13:00", Status: "cancelled"},
 		{ID: "4", Room: "ENG 3/A", StartDate: "2026-08-01", EndDate: "2026-08-01", StartTime: "10:00", EndTime: "12:00", Status: "timeline"},
 		{ID: "5", Room: "ENG 100/A", StartDate: "bad", EndDate: "bad", Status: "needs_revision"},
@@ -21,7 +21,7 @@ func TestCalendarAndList(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(cal.Days) != 2 || cal.Days[0].Date != "2026-08-01" || cal.Days[0].Counts.Approved != 1 || cal.Days[0].Counts.Submitted != 1 || cal.Days[0].Counts.Cancelled != 1 || cal.Days[0].Counts.Conflicted != 2 || cal.Days[1].Counts.Conflicted != 0 {
+	if len(cal.Days) != 2 || cal.Days[0].Date != "2026-08-01" || cal.Days[0].Counts.Approved != 1 || cal.Days[0].Counts.Pending != 1 || cal.Days[0].Counts.Cancelled != 1 || cal.Days[0].Counts.Conflicted != 2 || cal.Days[1].Counts.Conflicted != 0 {
 		t.Fatalf("calendar: %+v", cal)
 	}
 	page, e := s.List(context.Background(), Query{Year: 2026, Month: 8, Building: "ENG 100", Status: "conflicted", Page: 1, PageSize: 1})
@@ -32,7 +32,7 @@ func TestCalendarAndList(t *testing.T) {
 		t.Fatalf("page: %+v", page)
 	}
 	all, e := s.List(context.Background(), Query{Page: 1, PageSize: 20})
-	if e != nil || all.Total != 5 || all.Items[4].ID != "5" {
+	if e != nil || all.Total != 4 || all.Items[3].ID != "5" {
 		t.Fatalf("all: %+v %v", all, e)
 	}
 }
@@ -40,7 +40,7 @@ func TestCalendarAndList(t *testing.T) {
 func TestWeekly(t *testing.T) {
 	rows := fakeReader{
 		{ID: "7", Title: "Event", Room: "ENG 3/301", StartDate: "2026-11-01", EndDate: "2026-11-03", StartTime: "09:00", EndTime: "11:00", Status: "approved"},
-		{ID: "8", Title: "Other", Room: "ENG 3/301", StartDate: "2026-11-02", EndDate: "2026-11-02", StartTime: "10:00", EndTime: "12:00", Status: "submitted"},
+		{ID: "8", Title: "Other", Room: "ENG 3/301", StartDate: "2026-11-02", EndDate: "2026-11-02", StartTime: "10:00", EndTime: "12:00", Status: "pending"},
 		{ID: "", Room: "True Lab", StartDate: "2026-11-02", EndDate: "2026-11-02", StartTime: "08:00", EndTime: "09:00", Status: "unknown"},
 		{ID: "9", Room: "ENG 100/301", StartDate: "bad", EndDate: "bad", StartTime: "09:00", EndTime: "10:00"},
 		{ID: "10", Room: "missing", StartDate: "2026-11-02", EndDate: "2026-11-02", StartTime: "09:00", EndTime: "10:00"},
@@ -77,9 +77,9 @@ func TestCatalogBuildingFilters(t *testing.T) {
 	date := "2026-11-02"
 	rows := fakeReader{
 		{ID: "1", Room: " True Lab ", StartDate: date, EndDate: date, StartTime: "09:00", EndTime: "11:00", Status: "approved"},
-		{ID: "2", Room: "True Lab", StartDate: date, EndDate: date, StartTime: "10:00", EndTime: "12:00", Status: "submitted"},
+		{ID: "2", Room: "True Lab", StartDate: date, EndDate: date, StartTime: "10:00", EndTime: "12:00", Status: "pending"},
 		{ID: "3", Room: " ลานเกียร์ ", StartDate: date, EndDate: date, StartTime: "09:00", EndTime: "11:00", Status: "approved"},
-		{ID: "4", Room: "ลานเกียร์", StartDate: date, EndDate: date, StartTime: "10:00", EndTime: "12:00", Status: "submitted"},
+		{ID: "4", Room: "ลานเกียร์", StartDate: date, EndDate: date, StartTime: "10:00", EndTime: "12:00", Status: "pending"},
 		{ID: "5", Room: "ENG 100/A", StartDate: date, EndDate: date, StartTime: "09:00", EndTime: "11:00", Status: "approved"},
 		{ID: "6", Room: "unknown", StartDate: date, EndDate: date, StartTime: "09:00", EndTime: "11:00", Status: "approved"},
 	}

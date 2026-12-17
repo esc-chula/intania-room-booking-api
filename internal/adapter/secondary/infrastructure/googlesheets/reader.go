@@ -43,6 +43,10 @@ func (r *Reader) List(ctx context.Context) ([]sheetbooking.Booking, error) {
 	}
 	bookings := make([]sheetbooking.Booking, 0, len(response.Values))
 	for _, row := range response.Values {
+		rawStatus := cell(row, 30)
+		if strings.TrimSpace(rawStatus) == "ลง TIMELINE แล้ว" {
+			continue
+		}
 		bookings = append(bookings, sheetbooking.Booking{
 			ID:        cell(row, 0),
 			Title:     cell(row, 2),
@@ -52,7 +56,7 @@ func (r *Reader) List(ctx context.Context) ([]sheetbooking.Booking, error) {
 			EndDate:   cell(row, 16),
 			StartTime: cell(row, 17),
 			EndTime:   cell(row, 18),
-			Status:    status(cell(row, 30)),
+			Status:    status(rawStatus),
 		})
 	}
 	r.cached = bookings
@@ -73,13 +77,7 @@ func status(value string) string {
 		return "approved"
 	case "ยกเลิกเอกสาร":
 		return "cancelled"
-	case "ส่งเอกสารแล้ว":
-		return "submitted"
-	case "ลง TIMELINE แล้ว":
-		return "timeline"
-	case "แก้ไขเอกสาร":
-		return "needs_revision"
 	default:
-		return "unknown"
+		return "pending"
 	}
 }

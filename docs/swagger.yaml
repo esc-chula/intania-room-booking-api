@@ -50,11 +50,7 @@ definitions:
         type: integer
       conflicted:
         type: integer
-      needs_revision:
-        type: integer
-      submitted:
-        type: integer
-      timeline:
+      pending:
         type: integer
     type: object
   sheetbooking.Day:
@@ -159,8 +155,7 @@ paths:
         in: query
         name: building
         type: string
-      - description: approved, cancelled, submitted, timeline, needs_revision, or
-          conflicted
+      - description: approved, pending, cancelled, or conflicted
         in: query
         name: status
         type: string
