@@ -22,3 +22,6 @@ coverage.html
 !*.tfvars.example
 *.tfplan
 *.tfbackend
+
+notes.txt
+data.csv
