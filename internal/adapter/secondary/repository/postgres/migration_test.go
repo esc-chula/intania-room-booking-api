@@ -1,0 +1,427 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MadManJJ/room-reservation-api/internal/core/domain/user"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const requestSchemaMigration = "00005_expand_request_schema.sql"
+
+const (
+	migrationUserID      = "11111111-1111-4111-8111-111111111111"
+	migrationRoomID      = "22222222-2222-4222-8222-222222222222"
+	migrationRequestID   = "33333333-3333-4333-8333-333333333333"
+	migrationMissingID   = "44444444-4444-4444-8444-444444444444"
+	migrationProjectID   = "55555555-5555-4555-8555-555555555555"
+	migrationEquipmentID = "66666666-6666-4666-8666-666666666666"
+)
+
+func execSQL(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantSQLError(t *testing.T, pool *pgxpool.Pool, code, sql string, args ...any) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(), sql, args...)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != code {
+		t.Fatalf("want SQLSTATE %s, got %v", code, err)
+	}
+}
+
+func seedMigrationResources(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	execSQL(t, pool, `INSERT INTO users (id, student_id, first_name, last_name, email, phone, role, active, created_at, updated_at)
+		VALUES ('`+migrationUserID+`', '6500000021', 'First', 'Last', '6500000021@student.chula.ac.th', '0123', 'ADMIN', false,
+		'2026-01-02 03:04:05', '2026-01-03 03:04:05');
+		INSERT INTO buildings (id, name) VALUES ('`+migrationRoomID+`', 'Building');
+		INSERT INTO rooms (id, building_id, name, created_at) VALUES ('`+migrationRoomID+`', '`+migrationRoomID+`', 'Room', '2026-01-02 03:04:05')`)
+}
+
+// Compare schema behavior independently of column order and recreated OIDs.
+func schemaDefinition(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	var definition string
+	err := pool.QueryRow(context.Background(), `SELECT string_agg(line, E'\n' ORDER BY line) FROM (
+		SELECT concat_ws('|', 'column', c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull,
+			COALESCE(pg_get_expr(d.adbin, d.adrelid), '')) AS line
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+		LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+		WHERE n.nspname = current_schema() AND c.relkind = 'r'
+		UNION ALL
+		SELECT concat_ws('|', 'constraint', c.relname, k.conname, pg_get_constraintdef(k.oid))
+		FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
+		JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema()
+		UNION ALL
+		SELECT concat_ws('|', 'index', tablename, indexname, indexdef) FROM pg_indexes WHERE schemaname = current_schema()
+		UNION ALL
+		SELECT concat_ws('|', 'enum', t.typname, e.enumsortorder, e.enumlabel)
+		FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+		JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = current_schema()
+	) definitions`).Scan(&definition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return definition
+}
+
+func TestRequestSchemaMigrationUpgradeAndRollback(t *testing.T) {
+	pool := testPoolAtVersion(t, 4)
+	ctx := context.Background()
+	seedMigrationResources(t, pool)
+	execSQL(t, pool, `INSERT INTO audit_logs (id, actor_user_id, action, entity_type, created_at)
+		VALUES ('`+migrationUserID+`', '`+migrationUserID+`', 'TEST', 'user', '2026-01-02 03:04:05');
+		INSERT INTO oauth_states (state_hash, verifier, expires_at) VALUES (decode('01', 'hex'), 'preserved-verifier', now() + interval '1 hour');
+		INSERT INTO room_opening_hours (id, room_id, day_of_week) VALUES (gen_random_uuid(), '`+migrationRoomID+`', 1);
+		INSERT INTO room_hour_overrides (id, room_id, override_date) VALUES (gen_random_uuid(), '`+migrationRoomID+`', '2026-01-02')`)
+	before := schemaDefinition(t, pool)
+	if err := applyMigration(t, pool, requestSchemaMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	u, err := NewUsers(pool).FindUserByID(ctx, migrationUserID)
+	if err != nil || u.ID != migrationUserID || u.FirstName != "First" || u.LastName != "Last" ||
+		u.Email != "6500000021@student.chula.ac.th" || u.StudentID != "6500000021" || u.Role != user.RoleAdmin || u.Active {
+		t.Fatalf("user changed during upgrade: %+v %v", u, err)
+	}
+	var phone string
+	var title *string
+	if err := pool.QueryRow(ctx, `SELECT phone, title FROM users WHERE id = $1`, migrationUserID).Scan(&phone, &title); err != nil || phone != "0123" || title != nil {
+		t.Fatalf("profile changed during upgrade: phone=%q title=%v err=%v", phone, title, err)
+	}
+	wantCreated := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, table := range []string{"users", "rooms", "audit_logs"} {
+		var created time.Time
+		if err := pool.QueryRow(ctx, `SELECT created_at FROM `+table).Scan(&created); err != nil || !created.Equal(wantCreated) {
+			t.Fatalf("%s UTC conversion: %v %v", table, created, err)
+		}
+	}
+	var updated time.Time
+	var roomUpdated *time.Time
+	if err := pool.QueryRow(ctx, `SELECT users.updated_at, rooms.updated_at FROM users CROSS JOIN rooms`).Scan(&updated, &roomUpdated); err != nil ||
+		!updated.Equal(wantCreated.Add(24*time.Hour)) || roomUpdated != nil {
+		t.Fatalf("updated timestamps: %v %v %v", updated, roomUpdated, err)
+	}
+	for _, table := range []string{"buildings", "rooms", "room_opening_hours", "room_hour_overrides", "audit_logs"} {
+		var count int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("%s not preserved: count=%d err=%v", table, count, err)
+		}
+	}
+	wantSQLError(t, pool, "23505", `INSERT INTO users (id, email) VALUES (gen_random_uuid(), ' 6500000021@STUDENT.CHULA.AC.TH ')`)
+	if err := applyMigration(t, pool, requestSchemaMigration, "Down"); err != nil {
+		t.Fatal(err)
+	}
+	if after := schemaDefinition(t, pool); after != before {
+		t.Fatalf("rollback schema differs from migration 00004\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+	for _, table := range []string{"users", "rooms", "audit_logs"} {
+		var created string
+		if err := pool.QueryRow(ctx, `SELECT created_at::text FROM `+table).Scan(&created); err != nil || created != "2026-01-02 03:04:05" {
+			t.Fatalf("%s rollback timestamp: %q %v", table, created, err)
+		}
+	}
+	if err := applyMigration(t, pool, requestSchemaMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	verifier, found, err := NewOAuthStates(pool).Consume(ctx, []byte{1})
+	if err != nil || !found || verifier != "preserved-verifier" {
+		t.Fatalf("OAuth state lost during round trip: %q %t %v", verifier, found, err)
+	}
+}
+
+func TestRequestSchemaMigrationUpGuards(t *testing.T) {
+	for _, table := range []string{"booking_requests", "booking_occurrences", "room_rules", "duplicate_opening_hours"} {
+		t.Run(table, func(t *testing.T) {
+			pool := testPoolAtVersion(t, 4)
+			seedMigrationResources(t, pool)
+			switch table {
+			case "booking_requests", "booking_occurrences":
+				execSQL(t, pool, `INSERT INTO booking_requests (id, requester_id, booking_type) VALUES ('`+migrationRequestID+`', '`+migrationUserID+`', 'ONE_DAY')`)
+				if table == "booking_occurrences" {
+					execSQL(t, pool, `INSERT INTO booking_occurrences (id, booking_request_id, room_id, start_at, end_at)
+						VALUES (gen_random_uuid(), '`+migrationRequestID+`', '`+migrationRoomID+`', now(), now() + interval '1 hour')`)
+				}
+			case "room_rules":
+				execSQL(t, pool, `INSERT INTO room_rules (id, room_id, rule_type, value) VALUES (gen_random_uuid(), '`+migrationRoomID+`', 'LEGACY', 'preserve')`)
+			case "duplicate_opening_hours":
+				execSQL(t, pool, `INSERT INTO room_opening_hours (id, room_id, day_of_week) VALUES
+					(gen_random_uuid(), '`+migrationRoomID+`', 1), (gen_random_uuid(), '`+migrationRoomID+`', 1)`)
+			}
+			before := schemaDefinition(t, pool)
+			err := applyMigration(t, pool, requestSchemaMigration, "Up")
+			var pgErr *pgconn.PgError
+			wantCode := "P0001"
+			if table == "duplicate_opening_hours" {
+				wantCode = "23505"
+			}
+			if !errors.As(err, &pgErr) || pgErr.Code != wantCode {
+				t.Fatalf("expected atomic upgrade refusal (%s), got %v", wantCode, err)
+			}
+			if schemaDefinition(t, pool) != before {
+				t.Fatal("failed upgrade changed schema")
+			}
+			checkTable, wantCount := table, 1
+			if table == "duplicate_opening_hours" {
+				checkTable, wantCount = "room_opening_hours", 2
+			}
+			var count int
+			if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM `+checkTable).Scan(&count); err != nil || count != wantCount {
+				t.Fatalf("failed upgrade lost rows: %d %v", count, err)
+			}
+		})
+	}
+}
+
+const insertRequestSQL = `INSERT INTO requests (id, requester_id, request_type, status,
+	contact_title, contact_first_name, contact_last_name, contact_student_id, contact_year,
+	contact_department, contact_group, contact_phone, contact_email)
+	VALUES ($1, $2, $3, $4, 'Mx', 'Contact', 'Person', '6500000021', 3, 'Engineering', 'Club', '0123', 'contact@example.test')`
+
+func TestRequestSchemaStatusAndDefaults(t *testing.T) {
+	pool := testPool(t)
+	seedMigrationResources(t, pool)
+	ctx := context.Background()
+	for _, requestType := range []string{"LOCATION", "EQUIPMENT", "PARKING", "ROUTE_CHANGE", "OTHER"} {
+		t.Run(requestType, func(t *testing.T) {
+			for _, status := range []any{nil, "PENDING", "APPROVED", "CANCELLED"} {
+				valid := requestType == "OTHER" && status == nil || requestType != "OTHER" && status != nil
+				if valid {
+					execSQL(t, pool, insertRequestSQL, migrationRequestID, migrationUserID, requestType, status)
+					execSQL(t, pool, `DELETE FROM requests`)
+				} else {
+					wantSQLError(t, pool, "23514", insertRequestSQL, migrationRequestID, migrationUserID, requestType, status)
+				}
+			}
+		})
+	}
+	wantSQLError(t, pool, "22P02", insertRequestSQL, migrationRequestID, migrationUserID, "LOCATION", "REJECTED")
+	execSQL(t, pool, insertRequestSQL, migrationRequestID, migrationUserID, "LOCATION", "PENDING")
+	execSQL(t, pool, `INSERT INTO location_requests (request_id, booking_type) VALUES ('`+migrationRequestID+`', 'ONE_DAY');
+		INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at)
+		VALUES ('`+migrationRequestID+`', '`+migrationRequestID+`', '`+migrationRoomID+`', now(), now() + interval '1 hour');
+		INSERT INTO projects (id, code, name) VALUES ('`+migrationProjectID+`', 'PROJECT', 'Project');
+		INSERT INTO borrowable_equipment (id, name, unit) VALUES ('`+migrationEquipmentID+`', 'Microphone', 'piece')`)
+	for _, table := range []string{"projects", "borrowable_equipment", "requests", "location_request_occurrences"} {
+		var created, updated time.Time
+		if err := pool.QueryRow(ctx, `SELECT created_at, updated_at FROM `+table).Scan(&created, &updated); err != nil || created.IsZero() || !created.Equal(updated) || time.Since(created).Abs() > time.Minute {
+			t.Fatalf("%s timestamp defaults: %v %v %v", table, created, updated, err)
+		}
+		for _, column := range []string{"created_at", "updated_at"} {
+			wantSQLError(t, pool, "23502", `UPDATE `+table+` SET `+column+` = NULL`)
+		}
+	}
+	var submitted time.Time
+	if err := pool.QueryRow(ctx, `SELECT submitted_at FROM requests`).Scan(&submitted); err != nil || submitted.IsZero() || time.Since(submitted).Abs() > time.Minute {
+		t.Fatalf("submitted_at default: %v %v", submitted, err)
+	}
+	wantSQLError(t, pool, "23502", `UPDATE requests SET submitted_at = NULL`)
+	for _, tableColumn := range []struct{ table, column string }{{"rooms", "equipment"}, {"location_request_occurrences", "requested_equipment"}} {
+		var equipment []string
+		if err := pool.QueryRow(ctx, `SELECT `+tableColumn.column+` FROM `+tableColumn.table).Scan(&equipment); err != nil || equipment == nil || len(equipment) != 0 {
+			t.Fatalf("%s array default: %v %v", tableColumn.table, equipment, err)
+		}
+		wantSQLError(t, pool, "23502", `UPDATE `+tableColumn.table+` SET `+tableColumn.column+` = NULL`)
+	}
+	// Defaults do not act as update triggers.
+	execSQL(t, pool, `UPDATE projects SET updated_at = '2000-01-01T00:00:00Z'; UPDATE projects SET name = 'Changed'`)
+	var maintained bool
+	if err := pool.QueryRow(ctx, `SELECT updated_at = '2000-01-01T00:00:00Z'::timestamptz FROM projects`).Scan(&maintained); err != nil || !maintained {
+		t.Fatalf("unexpected updated_at trigger: %t %v", maintained, err)
+	}
+}
+
+func TestUserTimestampWritesInNonUTCTimezone(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	repo := NewUsers(pool)
+	if _, err := repo.SeedUsers(ctx, []string{"6500000021"}, user.RoleOS, "student.chula.ac.th"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ResolveGoogleUser(ctx, "6500000021@student.chula.ac.th", "6500000021", "First", "Last"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ResolveGoogleUser(ctx, "john21@student.chula.ac.th", "", "John", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ResolveGoogleUser(ctx, "6600000021@student.chula.ac.th", "6600000021", "Other", "Student"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.SeedUsers(ctx, []string{"6600000021"}, user.RoleAdmin, "student.chula.ac.th"); err != nil {
+		t.Fatal(err)
+	}
+	var allCurrent bool
+	if err := pool.QueryRow(ctx, `SELECT bool_and(abs(extract(epoch FROM (now() - created_at))) < 60
+		AND abs(extract(epoch FROM (now() - updated_at))) < 60) FROM users`).Scan(&allCurrent); err != nil || !allCurrent {
+		t.Fatalf("repository timestamps shifted by session timezone: %t %v", allCurrent, err)
+	}
+}
+
+func TestRequestSchemaKeysAndRequiredFields(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	seedMigrationResources(t, pool)
+	wantSQLError(t, pool, "23503", insertRequestSQL, migrationRequestID, migrationMissingID, "LOCATION", "PENDING")
+	execSQL(t, pool, insertRequestSQL, migrationRequestID, migrationUserID, "LOCATION", "PENDING")
+	wantSQLError(t, pool, "23505", insertRequestSQL, migrationRequestID, migrationUserID, "LOCATION", "PENDING")
+	for _, column := range []string{"requester_id", "request_type", "contact_title", "contact_first_name", "contact_last_name",
+		"contact_student_id", "contact_year", "contact_department", "contact_group", "contact_phone", "contact_email"} {
+		t.Run(column, func(t *testing.T) {
+			wantSQLError(t, pool, "23502", `UPDATE requests SET `+column+` = NULL`)
+		})
+	}
+	var noDefault bool
+	if err := pool.QueryRow(ctx, `SELECT column_default IS NULL FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'requests' AND column_name = 'status'`).Scan(&noDefault); err != nil || !noDefault {
+		t.Fatalf("status must have no default: %t %v", noDefault, err)
+	}
+	wantSQLError(t, pool, "23503", `UPDATE requests SET project_id = $1`, migrationMissingID)
+	execSQL(t, pool, `INSERT INTO projects (id, code, name) VALUES ($1, 'PROJECT', 'Project')`, migrationProjectID)
+	execSQL(t, pool, `UPDATE requests SET project_id = $1`, migrationProjectID)
+	wantSQLError(t, pool, "23505", `INSERT INTO projects (id, code, name) VALUES (gen_random_uuid(), 'PROJECT', 'Duplicate')`)
+	wantSQLError(t, pool, "23503", `DELETE FROM projects WHERE id = $1`, migrationProjectID)
+	execSQL(t, pool, `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'ONE_DAY')`, migrationRequestID)
+	wantSQLError(t, pool, "23505", `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'ONE_DAY')`, migrationRequestID)
+	wantSQLError(t, pool, "23503", `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'ONE_DAY')`, migrationMissingID)
+	wantSQLError(t, pool, "23503", `INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at)
+		VALUES (gen_random_uuid(), $1, $2, now(), now())`, migrationRequestID, migrationMissingID)
+	wantSQLError(t, pool, "23503", `INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at)
+		VALUES (gen_random_uuid(), $1, $2, now(), now())`, migrationMissingID, migrationRoomID)
+	wantSQLError(t, pool, "23503", `DELETE FROM requests WHERE id = $1`, migrationRequestID)
+	execSQL(t, pool, `INSERT INTO external_identities (id, user_id, provider, provider_user_id)
+		VALUES (gen_random_uuid(), $1, 'google', 'subject')`, migrationUserID)
+	wantSQLError(t, pool, "23505", `INSERT INTO external_identities (id, user_id, provider, provider_user_id)
+		VALUES (gen_random_uuid(), $1, 'google', 'subject')`, migrationUserID)
+	wantSQLError(t, pool, "23503", `INSERT INTO external_identities (id, user_id, provider, provider_user_id)
+		VALUES (gen_random_uuid(), $1, 'google', 'missing')`, migrationMissingID)
+	execSQL(t, pool, `INSERT INTO room_opening_hours (id, room_id, day_of_week) VALUES (gen_random_uuid(), $1, 1)`, migrationRoomID)
+	wantSQLError(t, pool, "23505", `INSERT INTO room_opening_hours (id, room_id, day_of_week) VALUES (gen_random_uuid(), $1, 1)`, migrationRoomID)
+	wantSQLError(t, pool, "23502", `INSERT INTO room_rules (id, room_id) VALUES (gen_random_uuid(), $1)`, migrationRoomID)
+	wantSQLError(t, pool, "23502", `INSERT INTO room_rules (id, room_id, description, active) VALUES (gen_random_uuid(), $1, 'Rule', NULL)`, migrationRoomID)
+
+	// Exercise each subtype using a correctly typed parent.
+	for _, requestType := range []string{"EQUIPMENT", "PARKING", "ROUTE_CHANGE", "OTHER"} {
+		var requestID string
+		if err := pool.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&requestID); err != nil {
+			t.Fatal(err)
+		}
+		var status any = "PENDING"
+		if requestType == "OTHER" {
+			status = nil
+		}
+		execSQL(t, pool, insertRequestSQL, requestID, migrationUserID, requestType, status)
+		switch requestType {
+		case "EQUIPMENT":
+			execSQL(t, pool, `INSERT INTO borrowable_equipment (id, name, unit) VALUES ($1, 'Microphone', 'piece')`, migrationEquipmentID)
+			wantSQLError(t, pool, "23505", `INSERT INTO borrowable_equipment (id, name, unit) VALUES (gen_random_uuid(), 'Microphone', 'piece')`)
+			execSQL(t, pool, `INSERT INTO equipment_requests (request_id, pickup_at, return_at) VALUES ($1, now(), now())`, requestID)
+			execSQL(t, pool, `INSERT INTO equipment_request_items (request_id, equipment_id, quantity) VALUES ($1, $2, 2)`, requestID, migrationEquipmentID)
+			wantSQLError(t, pool, "23505", `INSERT INTO equipment_request_items (request_id, equipment_id, quantity) VALUES ($1, $2, 2)`, requestID, migrationEquipmentID)
+			wantSQLError(t, pool, "23503", `INSERT INTO equipment_request_items (request_id, equipment_id, quantity) VALUES ($1, $2, 2)`, requestID, migrationMissingID)
+			wantSQLError(t, pool, "23503", `INSERT INTO equipment_request_items (request_id, equipment_id, quantity) VALUES ($1, $2, 2)`, migrationMissingID, migrationEquipmentID)
+			wantSQLError(t, pool, "23502", `UPDATE equipment_request_items SET quantity = NULL`)
+		case "PARKING":
+			execSQL(t, pool, `INSERT INTO parking_areas (id, name) VALUES ($1, 'Parking')`, migrationRoomID)
+			wantSQLError(t, pool, "23505", `INSERT INTO parking_areas (id, name) VALUES (gen_random_uuid(), 'Parking')`)
+			wantSQLError(t, pool, "23503", `INSERT INTO parking_requests (request_id, parking_area_id, license_plate, entry_at, exit_at)
+				VALUES ($1, $2, 'TEST', now(), now())`, requestID, migrationMissingID)
+			execSQL(t, pool, `INSERT INTO parking_requests (request_id, parking_area_id, license_plate, entry_at, exit_at)
+				VALUES ($1, $2, 'TEST', now(), now())`, requestID, migrationRoomID)
+		case "ROUTE_CHANGE":
+			execSQL(t, pool, `INSERT INTO route_change_requests (request_id, start_at, end_at, route_description) VALUES ($1, now(), now(), 'Route')`, requestID)
+		case "OTHER":
+			execSQL(t, pool, `INSERT INTO other_requests (request_id, subject, description) VALUES ($1, 'Subject', 'Description')`, requestID)
+		}
+	}
+	for _, index := range []string{"requests_requester_id_submitted_at_idx", "requests_request_type_status_idx",
+		"location_request_occurrences_location_request_id_idx", "location_request_occurrences_room_id_start_at_end_at_idx", "oauth_states_expires_at_idx"} {
+		var exists bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = $1)`, index).Scan(&exists); err != nil || !exists {
+			t.Fatalf("missing index %s: %v", index, err)
+		}
+	}
+}
+
+func TestRequestSchemaMigrationDownGuards(t *testing.T) {
+	for _, table := range []string{"external_identities", "projects", "borrowable_equipment", "parking_areas", "requests",
+		"location_requests", "location_request_occurrences", "equipment_requests", "equipment_request_items",
+		"parking_requests", "route_change_requests", "other_requests", "room_rules", "users"} {
+		t.Run(table, func(t *testing.T) {
+			pool := testPool(t)
+			seedMigrationResources(t, pool)
+			switch table {
+			case "external_identities":
+				execSQL(t, pool, `INSERT INTO external_identities (id, user_id, provider, provider_user_id) VALUES (gen_random_uuid(), $1, 'google', 'subject')`, migrationUserID)
+			case "projects":
+				execSQL(t, pool, `INSERT INTO projects (id, code, name) VALUES (gen_random_uuid(), 'PROJECT', 'Project')`)
+			case "borrowable_equipment":
+				execSQL(t, pool, `INSERT INTO borrowable_equipment (id, name, unit) VALUES (gen_random_uuid(), 'Microphone', 'piece')`)
+			case "parking_areas":
+				execSQL(t, pool, `INSERT INTO parking_areas (id, name) VALUES (gen_random_uuid(), 'Parking')`)
+			case "room_rules":
+				execSQL(t, pool, `INSERT INTO room_rules (id, room_id, description) VALUES (gen_random_uuid(), $1, 'Rule')`, migrationRoomID)
+			case "users":
+				execSQL(t, pool, `UPDATE users SET title = 'Mx'`)
+			default:
+				requestType := "LOCATION"
+				switch table {
+				case "equipment_requests", "equipment_request_items":
+					requestType = "EQUIPMENT"
+				case "parking_requests":
+					requestType = "PARKING"
+				case "route_change_requests":
+					requestType = "ROUTE_CHANGE"
+				case "other_requests":
+					requestType = "OTHER"
+				}
+				var status any = "PENDING"
+				if requestType == "OTHER" {
+					status = nil
+				}
+				execSQL(t, pool, insertRequestSQL, migrationRequestID, migrationUserID, requestType, status)
+				switch table {
+				case "location_requests", "location_request_occurrences":
+					execSQL(t, pool, `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'ONE_DAY')`, migrationRequestID)
+					if table == "location_request_occurrences" {
+						execSQL(t, pool, `INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at)
+							VALUES (gen_random_uuid(), $1, $2, now(), now())`, migrationRequestID, migrationRoomID)
+					}
+				case "equipment_requests", "equipment_request_items":
+					execSQL(t, pool, `INSERT INTO equipment_requests (request_id, pickup_at, return_at) VALUES ($1, now(), now())`, migrationRequestID)
+					if table == "equipment_request_items" {
+						execSQL(t, pool, `INSERT INTO borrowable_equipment (id, name, unit) VALUES ($1, 'Microphone', 'piece')`, migrationEquipmentID)
+						execSQL(t, pool, `INSERT INTO equipment_request_items (request_id, equipment_id, quantity) VALUES ($1, $2, 1)`, migrationRequestID, migrationEquipmentID)
+					}
+				case "parking_requests":
+					execSQL(t, pool, `INSERT INTO parking_areas (id, name) VALUES ($1, 'Parking')`, migrationRoomID)
+					execSQL(t, pool, `INSERT INTO parking_requests (request_id, parking_area_id, license_plate, entry_at, exit_at) VALUES ($1, $2, 'TEST', now(), now())`, migrationRequestID, migrationRoomID)
+				case "route_change_requests":
+					execSQL(t, pool, `INSERT INTO route_change_requests (request_id, start_at, end_at, route_description) VALUES ($1, now(), now(), 'Route')`, migrationRequestID)
+				case "other_requests":
+					execSQL(t, pool, `INSERT INTO other_requests (request_id, subject, description) VALUES ($1, 'Subject', 'Description')`, migrationRequestID)
+				}
+			}
+			before := schemaDefinition(t, pool)
+			if err := applyMigration(t, pool, requestSchemaMigration, "Down"); err == nil || !strings.Contains(err.Error(), "rollback requires empty") {
+				t.Fatalf("expected guarded rollback refusal, got %v", err)
+			}
+			if schemaDefinition(t, pool) != before {
+				t.Fatal("failed rollback changed schema")
+			}
+			var count int
+			if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM `+table).Scan(&count); err != nil || count != 1 {
+				t.Fatalf("failed rollback lost rows: %d %v", count, err)
+			}
+		})
+	}
+}

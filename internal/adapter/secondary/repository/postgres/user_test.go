@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,12 @@ import (
 
 // Integration tests use a temporary schema and never the application's tables.
 func testPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	return testPoolAtVersion(t, 0)
+}
+
+// A zero version applies every migration; older versions exercise upgrade paths.
+func testPoolAtVersion(t *testing.T, version int) *pgxpool.Pool {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -45,20 +52,31 @@ func testPool(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	config.ConnConfig.RuntimeParams["search_path"] = schema
+	// Exercise timezone-independent migration conversions and repository writes.
+	config.ConnConfig.RuntimeParams["timezone"] = "Asia/Bangkok"
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, migration(t, "Up")); err != nil {
+	files, err := filepath.Glob("../../../../../db/migrations/*.sql")
+	if err != nil {
 		t.Fatal(err)
+	}
+	for i, file := range files {
+		if version != 0 && i >= version {
+			break
+		}
+		if err := applyMigration(t, pool, filepath.Base(file), "Up"); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
 	}
 	return pool
 }
 
-func migration(t *testing.T, direction string) string {
+func migration(t *testing.T, name, direction string) string {
 	t.Helper()
-	data, err := os.ReadFile("../../../../../db/migrations/00001_init_core_schema.sql")
+	data, err := os.ReadFile(filepath.Join("../../../../../db/migrations", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,6 +88,22 @@ func migration(t *testing.T, direction string) string {
 		return down
 	}
 	return strings.TrimPrefix(up, "-- +goose Up")
+}
+
+// Each SQL file runs atomically, as it does under Goose. StatementBegin/End
+// annotations are SQL comments, so pgx can execute the whole section directly.
+func applyMigration(t *testing.T, pool *pgxpool.Pool, name, direction string) error {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, migration(t, name, direction)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func TestUsersIntegration(t *testing.T) {
@@ -233,8 +267,8 @@ func TestConcurrentFirstSignIn(t *testing.T) {
 }
 
 func TestInitialMigrationDown(t *testing.T) {
-	pool := testPool(t)
-	if _, err := pool.Exec(context.Background(), migration(t, "Down")); err != nil {
+	pool := testPoolAtVersion(t, 1)
+	if err := applyMigration(t, pool, "00001_init_core_schema.sql", "Down"); err != nil {
 		t.Fatalf("migration down: %v", err)
 	}
 }

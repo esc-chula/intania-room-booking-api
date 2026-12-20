@@ -68,9 +68,11 @@ In Cloud SQL, set the `postgres` user's password, then create `room_app` with a 
 
 ## 3. Migrate, bootstrap, and grant runtime access
 
+Migration `00005` requires empty `booking_requests`, `booking_occurrences`, and `room_rules`; it aborts rather than discarding existing rows or inventing required contact fields. It preserves users, resources, audit logs, and OAuth states, treating existing timezone-free timestamps as UTC. Duplicate opening hours for the same room/day must be resolved before applying the new unique constraint. See [the database migration notes](../docs/database.md) before running it. The new domain tables are schema-only, so the API runtime grants below remain sufficient.
+
 Run **migrate-up**, then **bootstrap-admin** and **bootstrap-os**, approving each `database-production` job. They connect as the postgres administrator using a temporary proxy. Admin bootstrap creates or promotes every listed administrator; an empty OS list adds nobody. The workflows use the current `main` commit and are serialized with releases and infrastructure changes. Run **migrate-up** again before releasing API code that uses a newer migration, including the temporary OAuth state table.
 
-In Cloud SQL Studio, connect as `postgres` to `room_booking` and grant the API's login role access through its `room_app_runtime` membership. Run this after both migrations and before enabling Cloud Run. The API currently uses only `users` and `oauth_states`; the bootstrap workflows use the separate `postgres` administrator connection:
+In Cloud SQL Studio, connect as `postgres` to `room_booking` and grant the API's login role access through its `room_app_runtime` membership. Run this after all pending migrations and before enabling Cloud Run. The API currently uses only `users` and `oauth_states`; the bootstrap workflows use the separate `postgres` administrator connection:
 
 ```sql
 GRANT CONNECT ON DATABASE room_booking TO room_app_runtime;
@@ -81,7 +83,7 @@ GRANT SELECT, INSERT, DELETE ON TABLE public.oauth_states TO room_app_runtime;
 
 Check that `pg_has_role('room_app', 'room_app_runtime', 'USAGE')` is true, then verify the effective table privileges with `has_table_privilege`. If a future API feature uses another table, grant only the operations it needs as part of that migration. These grants deliberately include no default access to future tables or sequences. Cloud SQL Auth Proxy connection instructions, if using `psql` instead of Studio: https://docs.cloud.google.com/sql/docs/postgres/connect-auth-proxy
 
-**migrate-down** rolls back the latest migration. The initial migration's down section drops all application tables and data. Inspect the migration and backup first. Its protected workflow additionally requires the exact production project ID as its confirmation input; a GitHub environment reviewer must approve it.
+**migrate-down** rolls back the latest migration. Migration `00005` refuses rollback while any new domain table, room rule, or non-NULL user title contains data; it removes only the added OAuth timestamp metadata while preserving pending states and PKCE verifiers. The initial migration's down section drops all application tables and data. Inspect the migration and backup first. Its protected workflow additionally requires the exact production project ID as its confirmation input; a GitHub environment reviewer must approve it.
 
 ## 4. Enable Cloud Run and release
 

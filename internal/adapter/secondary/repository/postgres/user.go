@@ -78,12 +78,12 @@ func (r *Users) resolveGoogleUser(ctx context.Context, email, studentID, firstNa
 	case studentID != "":
 		u, err = scanUser(tx.QueryRow(ctx, `INSERT INTO users
 			(id, student_id, first_name, last_name, email, role, active, created_at, updated_at)
-			VALUES (gen_random_uuid(), $1, $2, $3, $4, 'USER_A', true, CURRENT_TIMESTAMP AT TIME ZONE 'UTC', CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+			VALUES (gen_random_uuid(), $1, $2, $3, $4, 'USER_A', true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 			RETURNING `+userColumns, studentID, nullable(firstName), nullable(lastName), email))
 	default:
 		u, err = scanUser(tx.QueryRow(ctx, `INSERT INTO users
 			(id, first_name, last_name, email, role, active, created_at, updated_at)
-			VALUES (gen_random_uuid(), $1, $2, $3, 'USER_A', true, CURRENT_TIMESTAMP AT TIME ZONE 'UTC', CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+			VALUES (gen_random_uuid(), $1, $2, $3, 'USER_A', true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 			RETURNING `+userColumns, nullable(firstName), nullable(lastName), email))
 	}
 	privileged := byStudent.Role == user.RoleOS || byStudent.Role == user.RoleAdmin
@@ -93,7 +93,7 @@ func (r *Users) resolveGoogleUser(ctx context.Context, email, studentID, firstNa
 			first_name = COALESCE(NULLIF(first_name, ''), NULLIF($2, ''), first_name),
 			last_name = COALESCE(NULLIF(last_name, ''), NULLIF($3, ''), last_name),
 			email = COALESCE(NULLIF(email, ''), $4),
-			updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+			updated_at = CURRENT_TIMESTAMP
 			WHERE id = $1::uuid RETURNING `+userColumns, byStudent.ID, firstName, lastName, email))
 	}
 	if err != nil {
@@ -153,7 +153,7 @@ func (r *Users) seedUsers(ctx context.Context, ids []string, role, domain string
 		}
 		if emailErr != nil && studentErr != nil {
 			_, err = tx.Exec(ctx, `INSERT INTO users (id, student_id, email, role, active, created_at, updated_at)
-				VALUES (gen_random_uuid(), $1, $2, $3::user_role, true, CURRENT_TIMESTAMP AT TIME ZONE 'UTC', CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`, id, email, role)
+				VALUES (gen_random_uuid(), $1, $2, $3::user_role, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`, id, email, role)
 			if err != nil {
 				return 0, err
 			}
@@ -173,7 +173,7 @@ func (r *Users) seedUsers(ctx context.Context, ids []string, role, domain string
 		}
 		_, err = tx.Exec(ctx, `UPDATE users SET student_id = COALESCE(NULLIF(student_id, ''), $2),
 			email = COALESCE(NULLIF(email, ''), $3), role = $4::user_role,
-			updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC' WHERE id = $1::uuid`, u.ID, id, email, nextRole)
+			updated_at = CURRENT_TIMESTAMP WHERE id = $1::uuid`, u.ID, id, email, nextRole)
 		if err != nil {
 			return 0, err
 		}

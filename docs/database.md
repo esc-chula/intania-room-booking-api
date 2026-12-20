@@ -6,4 +6,36 @@ The initial migration creates users, buildings, rooms, booking requests and occu
 
 Migration `00004` limits `booking_status` to `PENDING`, `APPROVED`, and `CANCELLED`, converting existing `REJECTED` booking requests to `PENDING`. Rolling it back restores the `REJECTED` enum label but cannot recover which rows previously had that status.
 
-The complete, copyable DBML representation is in [`schema.dbml`](schema.dbml). It describes the schema after all migrations in this repository, including `oauth_states` and excluding the proposed `external_identities` table, which is not implemented.
+## Shared request schema (migration `00005`)
+
+Migration `00005_expand_request_schema.sql` adopts the cleaned request schema. It leaves earlier migrations unchanged and runs in a single Goose transaction. The complete, copyable representation after all migrations is in [`schema.dbml`](schema.dbml).
+
+SQL migrations remain authoritative: foreign keys use PostgreSQL's default `NOT DEFERRABLE` and `NO ACTION` behavior. DBML exporters may emit `DEFERRABLE INITIALLY IMMEDIATE`; use the migrations to create or upgrade the actual database.
+
+Shared `requests` hold the requester, optional project reference and project snapshot fields, required contact information, timestamps, request type, and request-wide status. Each type has a one-to-one subtype: `location_requests`, `equipment_requests`, `parking_requests`, `route_change_requests`, or `other_requests`. Location requests contain multiple `location_request_occurrences`, each with its own room, times, attendee count, remark, and requested equipment. Equipment requests contain items keyed by request and equipment ID.
+
+The migration adds `projects`, `borrowable_equipment`, `parking_areas`, and `external_identities`, simplifies `room_rules` to description and active state, and makes opening hours unique per room/day. It replaces `booking_status` with `request_status`, retaining only `PENDING`, `APPROVED`, and `CANCELLED`. A check constraint requires NULL status for `OTHER` and a non-NULL status for all other types. Status has no database default: future creation code must explicitly use `PENDING` for non-OTHER requests. Subtype matching and initial-status transitions are future application responsibilities; no triggers enforce them.
+
+These are schema additions, not new request APIs. External-identity linking is not implemented. Authentication still resolves users by normalized email/student ID; no Google subjects are written to `external_identities`. Nullable `users.title` is also schema-only; user responses and Google profile handling retain their existing split-name contract.
+
+### Data and timestamp handling
+
+Up locks and requires empty `booking_requests`, `booking_occurrences`, and `room_rules` before replacing or removing their structures. It aborts without partial changes if any contain rows; existing bookings require a separate, explicit data migration because the new contact fields cannot be inferred safely. Existing users, buildings, rooms, opening hours, date overrides, audit logs, and OAuth states are preserved. Duplicate opening hours for the same room/day cause the entire migration to roll back and must be resolved before retrying.
+
+Existing timezone-free user, room, and audit timestamps are interpreted as UTC and converted to `timestamptz`. Nullable timestamps remain nullable. Projects, borrowable equipment, and location occurrences require `created_at` and `updated_at` with `now()` defaults; shared requests additionally require `submitted_at` with the same default. Defaults initialize values on insert only: callers must explicitly maintain `updated_at` on later updates. There are no timestamp-update triggers. User repository writes use `CURRENT_TIMESTAMP` so database session timezone settings do not shift stored instants.
+
+The cleaned DBML is adjusted to preserve two existing authentication details: the unique `lower(btrim(email))` index, and OAuth `state_hash`, PKCE `verifier`, and the expiry index. OAuth states gain nullable `created_at` metadata instead of switching to raw state storage. Existing state rows and the current login flow remain compatible.
+
+### Guarded rollback and deployment
+
+Down locks the affected tables and refuses to proceed if any table introduced by `00005`, any room rule, or any non-NULL user title contains data. Preserve or migrate that data explicitly before retrying; rollback never silently discards it. When guards pass, Down restores the migration-`00004` structures and converts user, room, and audit timestamps back to timezone-free UTC values. Users and pending OAuth states/verifiers are retained. The added OAuth `created_at` metadata is removed, even when OAuth states exist.
+
+Apply migrations separately from API startup through `make migrate-up` or the existing deployment workflow. The current API still accesses only `users` and `oauth_states`, so existing runtime grants remain sufficient. Deploy the timestamp-write change with migration `00005`; ensure older API revisions cannot write using their timezone-free expression under a non-UTC session. When rolling back, coordinate the older API code with restoration of the old timestamp types.
+
+PostgreSQL integration tests use temporary schemas and opt in with `TEST_DATABASE_URL`:
+
+```sh
+TEST_DATABASE_URL='postgres://USER:PASSWORD@localhost:5432/TEST_DB?sslmode=disable' go test ./internal/adapter/secondary/repository/postgres -count=1
+```
+
+Use a disposable PostgreSQL database for this command. Tests cover the complete migration chain, upgrades, rollback guards, timestamp conversion/defaults, and existing authentication/bootstrap behavior.

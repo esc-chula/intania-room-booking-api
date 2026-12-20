@@ -3,8 +3,6 @@ package postgres
 import (
 	"bytes"
 	"context"
-	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,18 +11,7 @@ import (
 
 func TestOAuthStatesIntegration(t *testing.T) {
 	pool := testPool(t)
-	data, err := os.ReadFile("../../../../../db/migrations/00002_oauth_states.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	up, _, ok := strings.Cut(string(data), "-- +goose Down")
-	if !ok {
-		t.Fatal("missing Down migration")
-	}
 	ctx := context.Background()
-	if _, err := pool.Exec(ctx, strings.TrimPrefix(up, "-- +goose Up")); err != nil {
-		t.Fatal(err)
-	}
 	first, second := NewOAuthStates(pool), NewOAuthStates(pool)
 	hash := bytes.Repeat([]byte{1}, 32)
 	if err := first.Save(ctx, hash, "first-verifier", time.Now().Add(time.Minute)); err != nil {
