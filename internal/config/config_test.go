@@ -156,6 +156,23 @@ func TestLoadBootstrapAdmin(t *testing.T) {
 	}
 }
 
+func TestLoadLocationImportUsesSheetsSettings(t *testing.T) {
+	defaults(t)
+	t.Setenv("DRY_RUN", "1")
+	c, err := LoadLocationImport()
+	if err != nil || !c.ImportDryRun || c.SpreadsheetID != "test-spreadsheet" || c.SheetRange != "Bookings!A9:AM" {
+		t.Fatalf("unexpected import settings: %v, id=%q range=%q dry-run=%t", err, c.SpreadsheetID, c.SheetRange, c.ImportDryRun)
+	}
+	for _, key := range []string{"GOOGLE_SPREADSHEET_ID", "GOOGLE_SHEET_RANGE"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, " ")
+			if _, err := LoadLocationImport(); err == nil || err.Error() != key+" is required" {
+				t.Fatalf("expected missing %s error, got %v", key, err)
+			}
+		})
+	}
+}
+
 func TestGoogleConfigRequiresCompleteCredentials(t *testing.T) {
 	for _, tc := range []struct{ key, value string }{
 		{"GOOGLE_CLIENT_ID", "only-client"},

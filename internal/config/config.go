@@ -105,13 +105,8 @@ func Load() (Config, error) {
 			return c, fmt.Errorf("Google OAuth needs a client ID, client secret, and valid callback URL")
 		}
 	}
-	c.SpreadsheetID = os.Getenv("GOOGLE_SPREADSHEET_ID")
-	if strings.TrimSpace(c.SpreadsheetID) == "" {
-		return c, fmt.Errorf("GOOGLE_SPREADSHEET_ID is required")
-	}
-	c.SheetRange = os.Getenv("GOOGLE_SHEET_RANGE")
-	if strings.TrimSpace(c.SheetRange) == "" {
-		return c, fmt.Errorf("GOOGLE_SHEET_RANGE is required")
+	if err := loadSheetsSettings(&c); err != nil {
+		return c, err
 	}
 	c.AdminStudentIDs = os.Getenv("ADMIN_STUDENT_IDS")
 	c.OSStudentIDs = os.Getenv("OS_STUDENT_IDS")
@@ -169,7 +164,19 @@ func LoadLocationImport() (Config, error) {
 	if c.GoogleAllowedDomain == "" || strings.ContainsAny(c.GoogleAllowedDomain, "@/ \\<>\t\r\n") || c.GoogleAllowedSuffix == "" {
 		return c, fmt.Errorf("GOOGLE_ALLOWED_DOMAIN and GOOGLE_ALLOWED_SUFFIX must be valid nonempty values")
 	}
-	return c, nil
+	return c, loadSheetsSettings(&c)
+}
+
+func loadSheetsSettings(c *Config) error {
+	c.SpreadsheetID = os.Getenv("GOOGLE_SPREADSHEET_ID")
+	if strings.TrimSpace(c.SpreadsheetID) == "" {
+		return fmt.Errorf("GOOGLE_SPREADSHEET_ID is required")
+	}
+	c.SheetRange = os.Getenv("GOOGLE_SHEET_RANGE")
+	if strings.TrimSpace(c.SheetRange) == "" {
+		return fmt.Errorf("GOOGLE_SHEET_RANGE is required")
+	}
+	return nil
 }
 
 func loadDatabaseSettings(c *Config) error {

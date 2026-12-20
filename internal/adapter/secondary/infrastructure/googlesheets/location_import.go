@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -29,40 +28,38 @@ var (
 
 type locationSource struct {
 	spreadsheetID string
-	gid           *int64
+	tabName       string
 }
 
-func parseLocationLink(link string) (locationSource, error) {
-	u, err := url.Parse(strings.TrimSpace(link))
-	if err != nil || u.Scheme != "https" || u.Host != "docs.google.com" || u.User != nil {
-		return locationSource{}, errors.New("SHEET_URL must be an HTTPS Google Sheets link")
+func parseLocationSource(spreadsheetID, sheetRange string) (locationSource, error) {
+	spreadsheetID = strings.TrimSpace(spreadsheetID)
+	if !spreadsheetIDPattern.MatchString(spreadsheetID) {
+		return locationSource{}, errors.New("GOOGLE_SPREADSHEET_ID must be a valid spreadsheet ID")
 	}
-	path, hasPrefix := strings.CutPrefix(u.Path, "/spreadsheets/d/")
-	id, _, _ := strings.Cut(path, "/")
-	if !hasPrefix || !spreadsheetIDPattern.MatchString(id) {
-		return locationSource{}, errors.New("SHEET_URL must contain a spreadsheet ID after /spreadsheets/d/")
+	const invalidRange = "GOOGLE_SHEET_RANGE must include a tab name and cell range, for example Bookings!A9:AM"
+	split := strings.LastIndexByte(sheetRange, '!')
+	if split < 0 || strings.TrimSpace(sheetRange[split+1:]) == "" {
+		return locationSource{}, errors.New(invalidRange)
 	}
-	source := locationSource{spreadsheetID: id}
-	fragment, err := url.ParseQuery(u.Fragment)
-	if err != nil {
-		return locationSource{}, errors.New("SHEET_URL has an invalid fragment")
-	}
-	for _, values := range [][]string{u.Query()["gid"], fragment["gid"]} {
-		if len(values) == 0 {
-			continue
+	tab := strings.TrimSpace(sheetRange[:split])
+	if len(tab) >= 2 && tab[0] == '\'' && tab[len(tab)-1] == '\'' {
+		quoted := tab[1 : len(tab)-1]
+		tab = strings.ReplaceAll(quoted, "''", "'")
+		if strings.ReplaceAll(tab, "'", "''") != quoted {
+			return locationSource{}, errors.New(invalidRange)
 		}
-		gid, err := strconv.ParseInt(values[0], 10, 32)
-		if len(values) != 1 || err != nil || !digits.MatchString(values[0]) || source.gid != nil && *source.gid != gid {
-			return locationSource{}, errors.New("SHEET_URL must specify one unambiguous numeric gid")
-		}
-		source.gid = &gid
+	} else if strings.ContainsAny(tab, "'!") {
+		return locationSource{}, errors.New(invalidRange)
 	}
-	return source, nil
+	if strings.TrimSpace(tab) == "" {
+		return locationSource{}, errors.New(invalidRange)
+	}
+	return locationSource{spreadsheetID: spreadsheetID, tabName: tab}, nil
 }
 
 // ReadLocationTab reads a fresh, formatted snapshot with the same ADC and scope as the API reader.
-func ReadLocationTab(ctx context.Context, link, studentSuffix string) (booking.LegacyLocationTab, error) {
-	source, err := parseLocationLink(link)
+func ReadLocationTab(ctx context.Context, spreadsheetID, sheetRange, studentSuffix string) (booking.LegacyLocationTab, error) {
+	source, err := parseLocationSource(spreadsheetID, sheetRange)
 	if err != nil {
 		return booking.LegacyLocationTab{}, err
 	}
@@ -76,17 +73,14 @@ func ReadLocationTab(ctx context.Context, link, studentSuffix string) (booking.L
 func readLocationTab(ctx context.Context, service *sheets.Service, source locationSource, studentSuffix string) (booking.LegacyLocationTab, error) {
 	book, err := service.Spreadsheets.Get(source.spreadsheetID).Fields("sheets(properties(sheetId,title))").Context(ctx).Do()
 	if err != nil {
-		return booking.LegacyLocationTab{}, errors.New("cannot read spreadsheet tabs; check the link, Sheets API, and credentials")
-	}
-	if source.gid == nil && len(book.Sheets) != 1 {
-		return booking.LegacyLocationTab{}, errors.New("use a link with the location tab's gid when the spreadsheet has multiple tabs")
+		return booking.LegacyLocationTab{}, errors.New("cannot read spreadsheet tabs; check GOOGLE_SPREADSHEET_ID, the Sheets API, and credentials")
 	}
 	for _, sheet := range book.Sheets {
 		if sheet == nil {
 			continue
 		}
 		tab := sheet.Properties
-		if tab == nil || source.gid != nil && *source.gid != tab.SheetId {
+		if tab == nil || source.tabName != tab.Title {
 			continue
 		}
 		a1 := "'" + strings.ReplaceAll(tab.Title, "'", "''") + "'!A:AJ"
@@ -97,7 +91,7 @@ func readLocationTab(ctx context.Context, service *sheets.Service, source locati
 		}
 		return parseLocationRows(source.spreadsheetID, tab.SheetId, studentSuffix, values.Values)
 	}
-	return booking.LegacyLocationTab{}, errors.New("the linked tab was not found in the spreadsheet")
+	return booking.LegacyLocationTab{}, errors.New("the tab in GOOGLE_SHEET_RANGE was not found in the spreadsheet")
 }
 
 // Check every imported column against the location form layout before reading any records.

@@ -137,13 +137,12 @@ func TestLocationRowsForReview(t *testing.T) {
 
 func TestReadLocationTabUsesSelectedTab(t *testing.T) {
 	ctx := context.Background()
-	const link = "https://docs.google.com/spreadsheets/d/example-id/edit"
 	var valueCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v4/spreadsheets/example-id":
-			_, _ = w.Write([]byte(`{"sheets":[{"properties":{"title":"Different tab","sheetId":1}},{"properties":{"title":"Location's rows","sheetId":0}}]}`))
-		case "/v4/spreadsheets/example-id/values/'Location''s rows'!A:AJ":
+			_, _ = w.Write([]byte(`{"sheets":[{"properties":{"title":"Different tab","sheetId":1}},{"properties":{"title":"Bookings","sheetId":42}},{"properties":{"title":"Location's rows!Spring","sheetId":0}}]}`))
+		case "/v4/spreadsheets/example-id/values/'Bookings'!A:AJ", "/v4/spreadsheets/example-id/values/'Location''s rows!Spring'!A:AJ":
 			valueCalls.Add(1)
 			if r.Method != "GET" || r.URL.Query().Get("valueRenderOption") != "FORMATTED_VALUE" {
 				t.Errorf("unexpected values request: %s %s", r.Method, r.URL)
@@ -159,25 +158,44 @@ func TestReadLocationTabUsesSelectedTab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, suffix := range []string{"#gid=0", "?gid=0"} {
-		source, err := parseLocationLink(link + suffix)
+	for _, tc := range []struct{ sheetRange, previousID string }{
+		{"Bookings!A9:AM", "57bd6f4c-5479-5647-a8c2-cb524e1e0d4c"},
+		{"'Location''s rows!Spring'!A9:AM", "34483d2a-d72a-57e6-b18a-169274e07dc5"},
+	} {
+		source, err := parseLocationSource("example-id", tc.sheetRange)
 		if err != nil {
 			t.Fatal(err)
 		}
 		tab, err := readLocationTab(ctx, service, source, "21")
-		if err != nil || len(tab.Rows) != 1 || tab.Rows[0].Problem != "" {
-			t.Fatalf("wrong tab: %+v, %v", tab, err)
+		if err != nil || len(tab.Rows) != 1 || tab.Rows[0].Problem != "" || tab.Rows[0].Number != 2 || tab.Rows[0].Request.ID != tc.previousID {
+			t.Fatalf("wrong rows or changed import identity for %s: %+v, %v", tc.sheetRange, tab, err)
 		}
 	}
-	if source, _ := parseLocationLink(link); source.gid != nil {
-		t.Fatal("a missing tab ID should defer selection to metadata")
-	} else if _, err := readLocationTab(ctx, service, source, "21"); err == nil {
-		t.Fatal("multi-tab source without gid should fail")
+	source, err := parseLocationSource("example-id", "Missing!A9:AM")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := parseLocationLink(link + "?gid=1#gid=0"); err == nil {
-		t.Fatal("conflicting tab IDs should fail")
+	if _, err := readLocationTab(ctx, service, source, "21"); err == nil || !strings.Contains(err.Error(), "tab in GOOGLE_SHEET_RANGE was not found") {
+		t.Fatalf("unknown tab should fail before reading values, got %v", err)
 	}
 	if got := valueCalls.Load(); got != 2 {
 		t.Fatalf("expected two fresh value reads, got %d", got)
+	}
+}
+
+func TestLocationSourceRejectsInvalidSettings(t *testing.T) {
+	for _, tc := range []struct{ id, sheetRange, setting string }{
+		{"", "Bookings!A9:AM", "GOOGLE_SPREADSHEET_ID"},
+		{"https://docs.google.com/spreadsheets/d/example-id/edit", "Bookings!A9:AM", "GOOGLE_SPREADSHEET_ID"},
+		{"example-id", "", "GOOGLE_SHEET_RANGE"},
+		{"example-id", "A9:AM", "GOOGLE_SHEET_RANGE"},
+		{"example-id", "!A9:AM", "GOOGLE_SHEET_RANGE"},
+		{"example-id", "Bookings!", "GOOGLE_SHEET_RANGE"},
+		{"example-id", "'Bookings!A9:AM", "GOOGLE_SHEET_RANGE"},
+		{"example-id", "'Location's rows'!A9:AM", "GOOGLE_SHEET_RANGE"},
+	} {
+		if _, err := parseLocationSource(tc.id, tc.sheetRange); err == nil || !strings.Contains(err.Error(), tc.setting) {
+			t.Errorf("invalid source (%q, %q): expected error for %s, got %v", tc.id, tc.sheetRange, tc.setting, err)
+		}
 	}
 }

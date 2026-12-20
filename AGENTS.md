@@ -75,7 +75,7 @@ The process runs without PostgreSQL, but the Sheets endpoints return 503 because
 | `make bootstrap-admin` | Insert or promote listed student IDs to ADMIN. |
 | `make bootstrap-os` | Insert or promote listed student IDs to OS without demoting ADMIN. |
 | `make import-rooms` | Load the buildings and rooms in `rooms.json`. |
-| `make import-location-requests SHEET_URL=...` | Import legacy location requests from the linked Google Sheets tab. |
+| `make import-location-requests` | Import legacy location requests from the configured Google Sheets tab. |
 | `make run` | Source and export `.env`, then run `go run ./cmd/api`. |
 | `make fmt` / `make fmt-check` | Apply or check gofmt formatting. |
 | `make vet` / `make test` | Run `go vet ./...` / `go test ./...`. |
@@ -171,7 +171,7 @@ Configuration comes from environment variables. `.env.example` documents local v
 | `FRONTEND_URL` | Frontend origin for login redirects and credentialed CORS; defaults to `http://localhost:3000` locally and must be HTTPS in production. |
 | `AUTH_COOKIE_SAME_SITE` | `none` for cross-site HTTPS (production default) or `lax` for same-site deployment (development default). |
 | `GOOGLE_ALLOWED_DOMAIN` / `GOOGLE_ALLOWED_SUFFIX` | Eligibility policy; defaults to `student.chula.ac.th` / `21`. |
-| `GOOGLE_SPREADSHEET_ID` / `GOOGLE_SHEET_RANGE` | Required Google Sheets source and range for the live OS booking endpoint. |
+| `GOOGLE_SPREADSHEET_ID` / `GOOGLE_SHEET_RANGE` | Required for Sheets bookings and the legacy request import. The import uses the tab name and scans from the top of the tab. |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Optional standard ADC path for local credentials; deployed workloads may use an attached identity. |
 | `DB_MAX_CONNS` / `DB_MIN_CONNS` | Defaults 10 / 0; maximum positive, minimum between zero and maximum. |
 | `DB_CONNECT_TIMEOUT` / `SHUTDOWN_TIMEOUT` | Positive durations; defaults `5s` / `10s`. |

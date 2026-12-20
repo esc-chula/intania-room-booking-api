@@ -32,9 +32,12 @@ bootstrap-os:
 	@set -eu; if [ -z "$${DATABASE_URL:-}" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; go run ./cmd/bootstrap-os
 
 import-rooms import-location-requests:
-	@set -eu; import_dry_run="$${DRY_RUN:-}"; import_sheet_url="$${SHEET_URL:-}"; \
+	@set -eu; set --; \
+		if [ "$${DRY_RUN+x}" ]; then set -- "$$@" "DRY_RUN=$$DRY_RUN"; fi; \
+		if [ "$${GOOGLE_SPREADSHEET_ID+x}" ]; then set -- "$$@" "GOOGLE_SPREADSHEET_ID=$$GOOGLE_SPREADSHEET_ID"; fi; \
+		if [ "$${GOOGLE_SHEET_RANGE+x}" ]; then set -- "$$@" "GOOGLE_SHEET_RANGE=$$GOOGLE_SHEET_RANGE"; fi; \
 		if [ -z "$${DATABASE_URL:-}" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; \
-		DRY_RUN="$${import_dry_run:-$${DRY_RUN:-}}" SHEET_URL="$${import_sheet_url:-$${SHEET_URL:-}}" go run ./cmd/$@
+		env "$$@" go run ./cmd/$@
 
 run:
 	@test -f .env || { echo 'Create .env from .env.example first.' >&2; exit 1; }

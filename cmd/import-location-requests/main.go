@@ -28,7 +28,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	tab, err := googlesheets.ReadLocationTab(ctx, os.Getenv("SHEET_URL"), cfg.GoogleAllowedSuffix)
+	tab, err := googlesheets.ReadLocationTab(ctx, cfg.SpreadsheetID, cfg.SheetRange, cfg.GoogleAllowedSuffix)
 	if err != nil {
 		return err
 	}

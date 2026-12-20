@@ -51,11 +51,11 @@ Apply the schema with `make migrate-up`. Preview the room catalog, then load it 
 ```sh
 make import-rooms DRY_RUN=1
 make import-rooms
-make import-location-requests DRY_RUN=1 SHEET_URL='https://docs.google.com/spreadsheets/d/SPREADSHEET_ID/edit#gid=TAB_ID'
-make import-location-requests SHEET_URL='https://docs.google.com/spreadsheets/d/SPREADSHEET_ID/edit#gid=TAB_ID'
+make import-location-requests DRY_RUN=1
+make import-location-requests
 ```
 
-The room import uses `rooms.json` and reuses matches by building and room name. The request import reads the selected tab through the same read-only ADC setup as the API. Copy the link from the location-request tab. A link without `gid` works only for a spreadsheet with one tab. Keep column A request numbers stable and unique within the tab.
+The room import uses `rooms.json` and reuses matches by building and room name. The request import uses `GOOGLE_SPREADSHEET_ID`, `GOOGLE_SHEET_RANGE`, and the same read-only ADC setup as the API. For example, `GOOGLE_SHEET_RANGE='จองห้อง!A9:AM'` selects the `จองห้อง` tab. The importer scans columns A through AJ from the top of that tab to find the header and import all eligible rows. Keep column A request numbers stable and unique within the tab.
 
 Review the preview output for skipped Sheet rows and approved room/time overlaps. Correct skipped rows in the Sheet and rerun the command. Approved overlaps retain their source status. Times are interpreted in Bangkok time. New users receive their configured Chula email and `USER_A` role. The request contact email comes from AJ and can be blank. Existing rooms, users, and imported requests are reused on reruns. Edits to previously imported requests require a separate data correction. Use `DRY_RUN=1` for a read-only preview of either command.
 
