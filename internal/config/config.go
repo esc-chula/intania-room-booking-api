@@ -29,6 +29,7 @@ type Config struct {
 	SheetRange          string
 	AdminStudentIDs     string
 	OSStudentIDs        string
+	ImportDryRun        bool
 	AuthEnabled         bool
 	DBMaxConns          int32
 	DBMinConns          int32
@@ -144,6 +145,31 @@ func LoadBootstrapOS() (Config, error) {
 		return c, fmt.Errorf("GOOGLE_ALLOWED_SUFFIX must be nonempty")
 	}
 	return c, loadDatabaseSettings(&c)
+}
+
+func LoadImportDatabase() (Config, error) {
+	c := Config{DatabaseURL: os.Getenv("DATABASE_URL")}
+	switch os.Getenv("DRY_RUN") {
+	case "1":
+		c.ImportDryRun = true
+	case "", "0":
+	default:
+		return c, fmt.Errorf("DRY_RUN must be 0 or 1")
+	}
+	return c, loadDatabaseSettings(&c)
+}
+
+func LoadLocationImport() (Config, error) {
+	c, err := LoadImportDatabase()
+	if err != nil {
+		return c, err
+	}
+	c.GoogleAllowedDomain = strings.ToLower(value("GOOGLE_ALLOWED_DOMAIN", "student.chula.ac.th"))
+	c.GoogleAllowedSuffix = value("GOOGLE_ALLOWED_SUFFIX", "21")
+	if c.GoogleAllowedDomain == "" || strings.ContainsAny(c.GoogleAllowedDomain, "@/ \\<>\t\r\n") || c.GoogleAllowedSuffix == "" {
+		return c, fmt.Errorf("GOOGLE_ALLOWED_DOMAIN and GOOGLE_ALLOWED_SUFFIX must be valid nonempty values")
+	}
+	return c, nil
 }
 
 func loadDatabaseSettings(c *Config) error {

@@ -74,6 +74,8 @@ The process runs without PostgreSQL, but the Sheets endpoints return 503 because
 | `make migrate-down` | Roll back the latest migration; inspect its impact first. |
 | `make bootstrap-admin` | Insert or promote listed student IDs to ADMIN. |
 | `make bootstrap-os` | Insert or promote listed student IDs to OS without demoting ADMIN. |
+| `make import-rooms` | Load the buildings and rooms in `rooms.json`. |
+| `make import-location-requests SHEET_URL=...` | Import legacy location requests from the linked Google Sheets tab. |
 | `make run` | Source and export `.env`, then run `go run ./cmd/api`. |
 | `make fmt` / `make fmt-check` | Apply or check gofmt formatting. |
 | `make vet` / `make test` | Run `go vet ./...` / `go test ./...`. |
@@ -83,6 +85,8 @@ The process runs without PostgreSQL, but the Sheets endpoints return 503 because
 | `make check` | Run formatting, vet, tests, API build, and Swagger drift checks. |
 
 Run `make tools` before Swagger checks. CI runs `make check` and `go build ./...` without PostgreSQL.
+
+Run the room import before importing location requests. Both import commands accept `DRY_RUN=1`. They use the current schema, and the request import uses a stable per-tab Sheet request number to skip previously imported rows. Legacy approvals keep their source status and any room/time overlaps are reported. See `README.md` for the command sequence and credentials.
 
 ## Coding Style & Naming Conventions
 

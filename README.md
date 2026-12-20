@@ -44,6 +44,21 @@ You need Go 1.26.8, Make, Docker Compose, the Google Cloud CLI, a Google Cloud p
 
    `make run` loads `.env`. If you use `go run ./cmd/api` directly, export those variables yourself. The default address is `http://localhost:8080`.
 
+## Import legacy rooms and location requests
+
+Apply the schema with `make migrate-up`. Preview the room catalog, then load it before previewing requests. These commands use the exported `DATABASE_URL` or fall back to `.env` when it is unset.
+
+```sh
+make import-rooms DRY_RUN=1
+make import-rooms
+make import-location-requests DRY_RUN=1 SHEET_URL='https://docs.google.com/spreadsheets/d/SPREADSHEET_ID/edit#gid=TAB_ID'
+make import-location-requests SHEET_URL='https://docs.google.com/spreadsheets/d/SPREADSHEET_ID/edit#gid=TAB_ID'
+```
+
+The room import uses `rooms.json` and reuses matches by building and room name. The request import reads the selected tab through the same read-only ADC setup as the API. Copy the link from the location-request tab. A link without `gid` works only for a spreadsheet with one tab. Keep column A request numbers stable and unique within the tab.
+
+Review the preview output for skipped Sheet rows and approved room/time overlaps. Correct skipped rows in the Sheet and rerun the command. Approved overlaps retain their source status. Times are interpreted in Bangkok time. New users receive their configured Chula email and `USER_A` role. The request contact email comes from AJ and can be blank. Existing rooms, users, and imported requests are reused on reruns. Edits to previously imported requests require a separate data correction. Use `DRY_RUN=1` for a read-only preview of either command.
+
 ## Google Sheets booking endpoints
 
 View the interactive API docs at [http://localhost:8080/swagger/index.html](http://localhost:8080/swagger/index.html) while the API is running locally.

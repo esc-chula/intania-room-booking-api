@@ -23,12 +23,18 @@ type Reader struct {
 
 var _ sheetbooking.Reader = (*Reader)(nil)
 
+const legacyTimelineStatus = "ลง TIMELINE แล้ว"
+
 func New(ctx context.Context, spreadsheetID, readRange string) (*Reader, error) {
-	service, err := sheets.NewService(ctx, option.WithScopes(sheets.SpreadsheetsReadonlyScope))
+	service, err := newReadOnlyService(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return &Reader{service: service, spreadsheetID: spreadsheetID, readRange: readRange}, nil
+}
+
+func newReadOnlyService(ctx context.Context) (*sheets.Service, error) {
+	return sheets.NewService(ctx, option.WithScopes(sheets.SpreadsheetsReadonlyScope))
 }
 
 func (r *Reader) List(ctx context.Context) ([]sheetbooking.Booking, error) {
@@ -44,7 +50,7 @@ func (r *Reader) List(ctx context.Context) ([]sheetbooking.Booking, error) {
 	bookings := make([]sheetbooking.Booking, 0, len(response.Values))
 	for _, row := range response.Values {
 		rawStatus := cell(row, 30)
-		if strings.TrimSpace(rawStatus) == "ลง TIMELINE แล้ว" {
+		if strings.TrimSpace(rawStatus) == legacyTimelineStatus {
 			continue
 		}
 		bookings = append(bookings, sheetbooking.Booking{
@@ -65,7 +71,7 @@ func (r *Reader) List(ctx context.Context) ([]sheetbooking.Booking, error) {
 }
 
 func cell(row []interface{}, index int) string {
-	if index >= len(row) {
+	if index >= len(row) || row[index] == nil {
 		return ""
 	}
 	return fmt.Sprint(row[index])
