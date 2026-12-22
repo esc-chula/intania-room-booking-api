@@ -53,17 +53,6 @@ Table users {
   }
 }
 
-Table external_identities {
-  id uuid [pk]
-  user_id uuid [not null]
-  provider varchar [not null]
-  provider_user_id varchar [not null]
-
-  indexes {
-    (provider, provider_user_id) [unique]
-  }
-}
-
 Table oauth_states {
   state_hash bytea [pk]
   verifier text [not null]
@@ -306,8 +295,6 @@ Table audit_logs {
 }
 
 // Relationships
-
-Ref: external_identities.user_id > users.id
 
 Ref: rooms.building_id > buildings.id
 
