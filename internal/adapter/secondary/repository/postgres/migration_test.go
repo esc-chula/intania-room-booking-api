@@ -17,6 +17,7 @@ const roomEquipmentMigration = "00007_move_room_equipment_to_access.sql"
 const roomRemarksMigration = "00008_move_access_remarks_to_rooms.sql"
 const buildingCodeMigration = "00009_drop_building_code.sql"
 const roomRuleRoleMigration = "00010_drop_room_rule_role.sql"
+const externalIdentitiesMigration = "00011_drop_external_identities.sql"
 
 const (
 	migrationUserID      = "11111111-1111-4111-8111-111111111111"
@@ -367,6 +368,86 @@ func TestRoomRulesBecomeShared(t *testing.T) {
 	}
 }
 
+func TestExternalIdentitiesRemoval(t *testing.T) {
+	pool := testPoolAtVersion(t, 10)
+	seedMigrationResources(t, pool)
+	execSQL(t, pool, `INSERT INTO external_identities (id, user_id, provider, provider_user_id)
+		VALUES ($1, $2, 'google', 'subject')`, migrationRequestID, migrationUserID)
+	execSQL(t, pool, `INSERT INTO oauth_states (state_hash, verifier, expires_at)
+		VALUES (decode('01', 'hex'), 'preserved-verifier', now() + interval '1 hour')`)
+
+	snapshot := func() string {
+		t.Helper()
+		var result string
+		err := pool.QueryRow(context.Background(), `SELECT jsonb_build_array(
+			(SELECT jsonb_agg(to_jsonb(u) ORDER BY id) FROM users u),
+			(SELECT jsonb_agg(to_jsonb(s) ORDER BY state_hash) FROM oauth_states s))::text`).Scan(&result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	beforeData, beforeSchema := snapshot(), schemaDefinition(t, pool)
+	if err := applyMigration(t, pool, externalIdentitiesMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	wantSQLError(t, pool, "42P01", `SELECT * FROM external_identities`)
+	if got := snapshot(); got != beforeData {
+		t.Fatalf("users or OAuth states changed after migration: %s", got)
+	}
+
+	if err := applyMigration(t, pool, externalIdentitiesMigration, "Down"); err != nil {
+		t.Fatal(err)
+	}
+	if schemaDefinition(t, pool) != beforeSchema {
+		t.Fatal("rollback did not restore the original schema")
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM external_identities`, 0)
+	if got := snapshot(); got != beforeData {
+		t.Fatalf("users or OAuth states changed after rollback: %s", got)
+	}
+
+	execSQL(t, pool, `INSERT INTO external_identities (id, user_id, provider, provider_user_id)
+		VALUES ($1, $2, 'google', 'subject')`, migrationRequestID, migrationUserID)
+	wantSQLError(t, pool, "23505", `INSERT INTO external_identities (id, user_id, provider, provider_user_id)
+		VALUES ($1, $2, 'google', 'another-subject')`, migrationRequestID, migrationUserID)
+	wantSQLError(t, pool, "23505", `INSERT INTO external_identities (id, user_id, provider, provider_user_id)
+		VALUES (gen_random_uuid(), $1, 'google', 'subject')`, migrationUserID)
+	wantSQLError(t, pool, "23503", `INSERT INTO external_identities (id, user_id, provider, provider_user_id)
+		VALUES (gen_random_uuid(), $1, 'google', 'missing')`, migrationMissingID)
+	for _, column := range []string{"id", "user_id", "provider", "provider_user_id"} {
+		wantSQLError(t, pool, "23502", `UPDATE external_identities SET `+column+` = NULL`)
+	}
+	if err := applyMigration(t, pool, externalIdentitiesMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	wantSQLError(t, pool, "42P01", `SELECT * FROM external_identities`)
+}
+
+func TestExternalIdentitiesRemovalPreservesDependencies(t *testing.T) {
+	pool := testPoolAtVersion(t, 10)
+	seedMigrationResources(t, pool)
+	execSQL(t, pool, `INSERT INTO external_identities (id, user_id, provider, provider_user_id)
+		VALUES (gen_random_uuid(), $1, 'google', 'subject')`, migrationUserID)
+	execSQL(t, pool, `CREATE VIEW identity_providers AS SELECT provider FROM external_identities`)
+	before := schemaDefinition(t, pool)
+	err := applyMigration(t, pool, externalIdentitiesMigration, "Up")
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "2BP01" {
+		t.Fatalf("expected dependent-object refusal, got %v", err)
+	}
+	if schemaDefinition(t, pool) != before {
+		t.Fatal("failed migration changed schema")
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM external_identities`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM identity_providers WHERE provider = 'google'`, 1)
+}
+
+func TestExternalIdentitiesAbsentFromLatestSchema(t *testing.T) {
+	pool := testPool(t)
+	wantSQLError(t, pool, "42P01", `SELECT * FROM external_identities`)
+}
+
 func TestUserTimestampWritesInNonUTCTimezone(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
@@ -424,12 +505,6 @@ func TestRequestSchemaKeysAndRequiredFields(t *testing.T) {
 	wantSQLError(t, pool, "23503", `INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at)
 		VALUES (gen_random_uuid(), $1, $2, now(), now())`, migrationMissingID, migrationRoomID)
 	wantSQLError(t, pool, "23503", `DELETE FROM requests WHERE id = $1`, migrationRequestID)
-	execSQL(t, pool, `INSERT INTO external_identities (id, user_id, provider, provider_user_id)
-		VALUES (gen_random_uuid(), $1, 'google', 'subject')`, migrationUserID)
-	wantSQLError(t, pool, "23505", `INSERT INTO external_identities (id, user_id, provider, provider_user_id)
-		VALUES (gen_random_uuid(), $1, 'google', 'subject')`, migrationUserID)
-	wantSQLError(t, pool, "23503", `INSERT INTO external_identities (id, user_id, provider, provider_user_id)
-		VALUES (gen_random_uuid(), $1, 'google', 'missing')`, migrationMissingID)
 	execSQL(t, pool, `INSERT INTO room_opening_hours (id, room_id, day_of_week) VALUES (gen_random_uuid(), $1, 1)`, migrationRoomID)
 	wantSQLError(t, pool, "23505", `INSERT INTO room_opening_hours (id, room_id, day_of_week) VALUES (gen_random_uuid(), $1, 1)`, migrationRoomID)
 	wantSQLError(t, pool, "23502", `INSERT INTO room_rules (id, room_id) VALUES (gen_random_uuid(), $1)`, migrationRoomID)
@@ -483,7 +558,7 @@ func TestRequestSchemaMigrationDownGuards(t *testing.T) {
 		"location_requests", "location_request_occurrences", "equipment_requests", "equipment_request_items",
 		"parking_requests", "route_change_requests", "other_requests", "room_rules", "users"} {
 		t.Run(table, func(t *testing.T) {
-			pool := testPool(t)
+			pool := testPoolAtVersion(t, 5)
 			seedMigrationResources(t, pool)
 			switch table {
 			case "external_identities":

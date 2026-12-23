@@ -16,7 +16,7 @@ Shared `requests` hold the requester, optional project reference and project sna
 
 The migration adds `projects`, `borrowable_equipment`, `parking_areas`, and `external_identities`, simplifies `room_rules` to description and active state, and makes opening hours unique per room/day. It replaces `booking_status` with `request_status`, retaining only `PENDING`, `APPROVED`, and `CANCELLED`. A check constraint requires NULL status for `OTHER` and a non-NULL status for all other types. Status has no database default: future creation code must explicitly use `PENDING` for non-OTHER requests. Subtype matching and initial-status transitions are future application responsibilities; no triggers enforce them.
 
-These are schema additions, not new request APIs. External-identity linking is not implemented. Authentication still resolves users by normalized email/student ID; no Google subjects are written to `external_identities`. Nullable `users.title` is also schema-only; user responses and Google profile handling retain their existing split-name contract.
+These are schema additions, not new request APIs. External-identity linking was never implemented, and migration `00011` removes the unused `external_identities` table. Authentication still resolves users by normalized email/student ID and does not store Google subjects. Nullable `users.title` is also schema-only; user responses and Google profile handling retain their existing split-name contract.
 
 ### Data and timestamp handling
 
@@ -47,6 +47,10 @@ Migration `00008` moves access remarks into `rooms.remark`, keeping any existing
 Migration `00009` drops `buildings.code`. Buildings use their UUID for relationships and their name for catalog labels such as `ENG 3`. Any stored codes are removed. Down restores a nullable `varchar` column with NULL values.
 
 Migration `00010` removes role assignments from room rules. It preserves every rule row, including duplicates and inactive rules. Down restores the nullable role and its foreign key with NULL values. Apply the migration before importing the updated catalog.
+
+## External identities removal (migration `00011`)
+
+Migration `00011` drops the unused `external_identities` table and any rows it contains. It does not use `CASCADE`: unexpected dependent objects cause the migration to fail without changes. Down recreates the original empty table, including its UUID primary key, required user foreign key, required provider fields, and unique `(provider, provider_user_id)` constraint; deleted rows are not recovered. Users, OAuth states, and authentication behavior are unchanged. Apply through `make migrate-up`, separately from API startup.
 
 PostgreSQL integration tests use temporary schemas and opt in with `TEST_DATABASE_URL`:
 
