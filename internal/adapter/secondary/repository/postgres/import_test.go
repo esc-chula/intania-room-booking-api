@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,19 +15,43 @@ import (
 
 func TestRoomImportIntegration(t *testing.T) {
 	ctx := context.Background()
-	pool := testPool(t)
-	catalog := map[string][]string{"ENG 100": {"301", "Large meeting"}, "ลานกิจกรรม": {"ลานเกียร์"}}
+	pool := testPoolAtVersion(t, 5)
+	floor, remark, roleRemark := int32(3), "ข้อควรระวัง", "มีค่าล่วงเวลา"
+	catalog := map[string][]RoomSeed{
+		"ENG 100": {
+			{
+				Name: "301", Floor: &floor, Remark: &remark, Equipment: []string{"Projector"},
+				Rules: []string{"Return the key"},
+				Access: map[string]RoomAccessSeed{
+					"USER_A": {Hours: map[string][]string{"weekdays": {"16:00", "20:00"}, "weekends": {"08:00", "16:00"}}},
+					"USER_B": {Remark: &roleRemark, Equipment: []string{"Screen"},
+						Hours: map[string][]string{"weekdays": {"08:00", "20:00"}}, Rules: []string{"Ask staff"}},
+				},
+			},
+			{Name: "Large meeting", Access: map[string]RoomAccessSeed{"USER_B": {}}},
+		},
+		"ลานกิจกรรม": {{Name: "ลานเกียร์", Equipment: []string{}}},
+	}
 	execSQL(t, pool, `
 		INSERT INTO buildings (id, name, code) VALUES (gen_random_uuid(), 'ENG 100', 'existing-building');
 		INSERT INTO rooms (id, building_id, name, capacity, active)
-		SELECT gen_random_uuid(), id, '301', 50, false FROM buildings WHERE name = 'ENG 100'`)
-	want := RoomImportResult{BuildingsAdded: 1, BuildingsReused: 1, RoomsAdded: 2, RoomsReused: 1}
+		SELECT '`+migrationRoomID+`', id, '301', 50, false FROM buildings WHERE name = 'ENG 100';
+		INSERT INTO room_opening_hours (id, room_id, day_of_week, open_time, close_time)
+		VALUES (gen_random_uuid(), '`+migrationRoomID+`', 1, '09:00', '18:00')`)
+	if err := applyMigration(t, pool, "00006_room_access.sql", "Up"); err != nil {
+		t.Fatal(err)
+	}
+	want := RoomImportResult{BuildingsAdded: 1, BuildingsReused: 1, RoomsAdded: 2, RoomsReused: 1, RoomsWithMetadataChanges: 2}
 	preview, err := ImportRooms(ctx, pool, catalog, true)
 	if err != nil || preview != want {
 		t.Fatalf("room preview = %+v, %v; want %+v", preview, err, want)
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM buildings`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM rooms`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE remark IS NOT NULL`, 0)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_access`, 0)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_rules`, 0)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_opening_hours`, 1)
 	result, err := ImportRooms(ctx, pool, catalog, false)
 	if err != nil || result != preview {
 		t.Fatalf("room import = %+v, %v; want %+v", result, err, preview)
@@ -34,20 +60,84 @@ func TestRoomImportIntegration(t *testing.T) {
 		t.Fatalf("room rerun = %+v, %v", result, err)
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM buildings WHERE code = 'existing-building'`, 1)
-	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = '301' AND capacity = 50 AND NOT active`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE id = '`+migrationRoomID+`' AND name = '301' AND capacity = 50
+		AND NOT active AND floor = 3 AND remark = 'ข้อควรระวัง' AND equipment = ARRAY['Projector']`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Large meeting' AND capacity IS NULL AND description IS NULL AND code IS NULL`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE room_id = '`+migrationRoomID+`'
+		AND role = 'USER_B' AND remark = 'มีค่าล่วงเวลา' AND equipment = ARRAY['Screen']`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_rules WHERE room_id = '`+migrationRoomID+`'
+		AND ((role IS NULL AND description = 'Return the key') OR (role = 'USER_B' AND description = 'Ask staff'))`, 2)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_opening_hours WHERE room_id = '`+migrationRoomID+`' AND day_of_week = 1
+		AND ((role IS NULL AND open_time = '09:00') OR (role = 'USER_A' AND open_time = '16:00')
+		OR (role = 'USER_B' AND open_time = '08:00'))`, 3)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_opening_hours WHERE role = 'USER_A'`, 7)
+	wantSQLError(t, pool, "23503", `INSERT INTO room_opening_hours (id, room_id, role, day_of_week, open_time, close_time)
+		SELECT gen_random_uuid(), id, 'USER_A', 1, '08:00', '16:00' FROM rooms WHERE name = 'Large meeting'`)
+
+	// Backfill a changed role schedule and keep values that the newer seed omits.
+	catalog["ENG 100"][0] = RoomSeed{Name: "301", Access: map[string]RoomAccessSeed{
+		"USER_B": {Hours: map[string][]string{"weekdays": {"09:00", "19:00"}}},
+	}}
+	if preview, err = ImportRooms(ctx, pool, catalog, true); err != nil || preview.RoomsWithMetadataChanges != 1 {
+		t.Fatalf("changed schedule preview = %+v, %v", preview, err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM room_opening_hours WHERE role = 'USER_B' AND open_time = '08:00'`, 5)
+	if result, err = ImportRooms(ctx, pool, catalog, false); err != nil || result != preview {
+		t.Fatalf("changed schedule import = %+v, %v; want %+v", result, err, preview)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM room_opening_hours WHERE role = 'USER_B' AND open_time = '09:00' AND close_time = '19:00'`, 5)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE role = 'USER_B' AND remark = 'มีค่าล่วงเวลา'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE remark = 'ข้อควรระวัง'`, 1)
+	if err := applyMigration(t, pool, "00006_room_access.sql", "Down"); err == nil || !strings.Contains(err.Error(), "rollback requires empty room_access") {
+		t.Fatalf("wanted catalog rollback guard, got %v", err)
+	}
 	execSQL(t, pool, `INSERT INTO rooms (id, building_id, name) SELECT gen_random_uuid(), id, ' 301 ' FROM buildings WHERE name = 'ENG 100'`)
-	catalog["A new building"] = []string{"New room"}
+	catalog["A new building"] = []RoomSeed{{Name: "New room"}}
 	if _, err := ImportRooms(ctx, pool, catalog, false); err == nil || !strings.Contains(err.Error(), "ambiguous database room") {
 		t.Fatalf("wanted ambiguity error, got %v", err)
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM buildings WHERE name = 'A new building'`, 0)
 }
 
+func TestRoomCatalogAccess(t *testing.T) {
+	data, err := os.ReadFile("../../../../../rooms.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog map[string][]RoomSeed
+	if err := json.Unmarshal(data, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for building, rooms := range catalog {
+		for _, room := range rooms {
+			if _, ok := room.Access["USER_B"]; !ok {
+				t.Errorf("missing USER_B access for %s/%s", building, room.Name)
+			}
+			a, hasA := room.Access["USER_A"]
+			wantA := building == "ENG 3" && (room.Name == "204" || room.Name == "205" || room.Name == "206" ||
+				strings.HasPrefix(room.Name, "3") || strings.HasPrefix(room.Name, "4"))
+			if hasA != wantA {
+				t.Errorf("USER_A access for %s/%s = %v; want %v", building, room.Name, hasA, wantA)
+			}
+			if hasA {
+				count++
+				if len(a.Hours) != 2 || strings.Join(a.Hours["weekdays"], "-") != "16:00-20:00" ||
+					strings.Join(a.Hours["weekends"], "-") != "08:00-16:00" {
+					t.Errorf("USER_A hours for %s/%s = %v", building, room.Name, a.Hours)
+				}
+			}
+		}
+	}
+	if count != 32 {
+		t.Errorf("USER_A rooms = %d; want 32", count)
+	}
+}
+
 func TestLocationImportIntegration(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
-	if _, err := ImportRooms(ctx, pool, map[string][]string{"ENG 100": {"Large meeting"}}, false); err != nil {
+	if _, err := ImportRooms(ctx, pool, map[string][]RoomSeed{"ENG 100": {{Name: "Large meeting"}}}, false); err != nil {
 		t.Fatal(err)
 	}
 	execSQL(t, pool, `

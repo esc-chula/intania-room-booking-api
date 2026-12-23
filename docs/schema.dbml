@@ -80,6 +80,8 @@ Table rooms {
   name varchar [not null]
   capacity int
   description text
+  remark text
+  floor int
   equipment text[] [not null, default: `'{}'`]
   active boolean [default: true]
 
@@ -242,9 +244,21 @@ Table other_requests {
 
 // Room management
 
+Table room_access {
+  room_id uuid [not null]
+  role user_role [not null, note: 'USER_A or USER_B']
+  remark text
+  equipment text[] [note: 'NULL uses the shared room equipment list']
+
+  indexes {
+    (room_id, role) [pk]
+  }
+}
+
 Table room_rules {
   id uuid [pk]
   room_id uuid [not null]
+  role user_role [note: 'NULL means a shared rule']
   description text [not null]
   active boolean [not null, default: true]
 }
@@ -253,12 +267,13 @@ Table room_opening_hours {
   id uuid [pk]
   room_id uuid [not null]
 
-  day_of_week int [not null]
+  role user_role [note: 'NULL preserves opening hours recorded before roles were configured']
+  day_of_week int [not null, note: 'Monday = 1 to Sunday = 7 for role-specific hours']
   open_time time
   close_time time
 
   indexes {
-    (room_id, day_of_week) [unique]
+    (room_id, role, day_of_week) [unique, note: 'NULLS NOT DISTINCT']
   }
 }
 
@@ -325,8 +340,11 @@ Ref: parking_requests.parking_area_id > parking_areas.id
 
 // Room management
 
+Ref: room_access.room_id > rooms.id
 Ref: room_rules.room_id > rooms.id
+Ref: room_rules.(room_id, role) > room_access.(room_id, role)
 Ref: room_opening_hours.room_id > rooms.id
+Ref: room_opening_hours.(room_id, role) > room_access.(room_id, role)
 Ref: room_hour_overrides.room_id > rooms.id
 Ref: room_hour_overrides.created_by > users.id
 

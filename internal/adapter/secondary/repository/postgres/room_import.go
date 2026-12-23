@@ -15,35 +15,44 @@ import (
 type RoomImportResult struct {
 	BuildingsAdded, BuildingsReused int
 	RoomsAdded, RoomsReused         int
+	RoomsWithMetadataChanges        int
 }
 
-type roomSeed struct {
-	name  string
-	rooms []string
+type RoomSeed struct {
+	Name      string                    `json:"name"`
+	Floor     *int32                    `json:"floor"`
+	Remark    *string                   `json:"remark"`
+	Equipment []string                  `json:"equipment"`
+	Rules     []string                  `json:"rules"`
+	Access    map[string]RoomAccessSeed `json:"access"`
 }
 
-func ImportRooms(ctx context.Context, pool *pgxpool.Pool, catalog map[string][]string, dryRun bool) (RoomImportResult, error) {
-	var seeds []roomSeed
+type RoomAccessSeed struct {
+	Remark    *string             `json:"remark"`
+	Equipment []string            `json:"equipment"`
+	Rules     []string            `json:"rules"`
+	Hours     map[string][]string `json:"hours"`
+}
+
+func ImportRooms(ctx context.Context, pool *pgxpool.Pool, catalog map[string][]RoomSeed, dryRun bool) (RoomImportResult, error) {
+	buildingsInOrder := slices.Sorted(maps.Keys(catalog))
 	buildingNames := make(map[string]bool)
-	for _, building := range slices.Sorted(maps.Keys(catalog)) {
+	for _, building := range buildingsInOrder {
 		key := catalogKey(building)
 		if key == "" || buildingNames[key] || len(catalog[building]) == 0 {
 			return RoomImportResult{}, fmt.Errorf("empty or duplicate building, or building without rooms: %q", building)
 		}
 		buildingNames[key] = true
-		seed := roomSeed{name: strings.TrimSpace(building)}
 		roomNames := make(map[string]bool)
 		for _, room := range catalog[building] {
-			key := catalogKey(room)
+			key := catalogKey(room.Name)
 			if key == "" || roomNames[key] {
-				return RoomImportResult{}, fmt.Errorf("empty or duplicate room name %q in building %q", room, building)
+				return RoomImportResult{}, fmt.Errorf("empty or duplicate room name %q in building %q", room.Name, building)
 			}
 			roomNames[key] = true
-			seed.rooms = append(seed.rooms, strings.TrimSpace(room))
 		}
-		seeds = append(seeds, seed)
 	}
-	if len(seeds) == 0 {
+	if len(catalog) == 0 {
 		return RoomImportResult{}, errors.New("room catalog is empty")
 	}
 	tx, err := beginImport(ctx, pool, dryRun)
@@ -53,7 +62,7 @@ func ImportRooms(ctx context.Context, pool *pgxpool.Pool, catalog map[string][]s
 	defer tx.Rollback(ctx)
 	if !dryRun {
 		// The catalog has no unique name constraints. Serialize lookup-and-insert with catalog writes.
-		if _, err := tx.Exec(ctx, `LOCK TABLE buildings, rooms IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		if _, err := tx.Exec(ctx, `LOCK TABLE buildings, rooms, room_access, room_opening_hours, room_rules IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 			return RoomImportResult{}, errors.New("cannot lock the room catalog")
 		}
 	}
@@ -62,15 +71,16 @@ func ImportRooms(ctx context.Context, pool *pgxpool.Pool, catalog map[string][]s
 		return RoomImportResult{}, errors.New("cannot read existing buildings; check applied migrations")
 	}
 	result := RoomImportResult{}
-	for _, seed := range seeds {
+	for _, building := range buildingsInOrder {
+		buildingName := strings.TrimSpace(building)
 		var buildingID string
 		rooms := map[string][]string{}
-		switch ids := buildings[catalogKey(seed.name)]; len(ids) {
+		switch ids := buildings[catalogKey(buildingName)]; len(ids) {
 		case 0:
 			if !dryRun {
-				err := tx.QueryRow(ctx, `INSERT INTO buildings (id, name) VALUES (gen_random_uuid(), $1) RETURNING id::text`, seed.name).Scan(&buildingID)
+				err := tx.QueryRow(ctx, `INSERT INTO buildings (id, name) VALUES (gen_random_uuid(), $1) RETURNING id::text`, buildingName).Scan(&buildingID)
 				if err != nil {
-					return RoomImportResult{}, fmt.Errorf("cannot insert building %q", seed.name)
+					return RoomImportResult{}, fmt.Errorf("cannot insert building %q", buildingName)
 				}
 			}
 			result.BuildingsAdded++
@@ -78,26 +88,38 @@ func ImportRooms(ctx context.Context, pool *pgxpool.Pool, catalog map[string][]s
 			buildingID = ids[0]
 			rooms, err = readCatalogIndex(ctx, tx, `SELECT name, id::text FROM rooms WHERE building_id = $1::uuid`, buildingID)
 			if err != nil {
-				return RoomImportResult{}, fmt.Errorf("cannot read rooms in building %q", seed.name)
+				return RoomImportResult{}, fmt.Errorf("cannot read rooms in building %q", buildingName)
 			}
 			result.BuildingsReused++
 		default:
-			return RoomImportResult{}, fmt.Errorf("ambiguous database building name %q", seed.name)
+			return RoomImportResult{}, fmt.Errorf("ambiguous database building name %q", buildingName)
 		}
-		for _, name := range seed.rooms {
-			switch len(rooms[catalogKey(name)]) {
+		for _, room := range catalog[building] {
+			name := strings.TrimSpace(room.Name)
+			var roomID *string // nil during a preview when the room does not exist yet
+			switch ids := rooms[catalogKey(name)]; len(ids) {
 			case 0:
 				if !dryRun {
-					_, err := tx.Exec(ctx, `INSERT INTO rooms (id, building_id, name) VALUES (gen_random_uuid(), $1::uuid, $2)`, buildingID, name)
+					var id string
+					err := tx.QueryRow(ctx, `INSERT INTO rooms (id, building_id, name) VALUES (gen_random_uuid(), $1::uuid, $2) RETURNING id::text`, buildingID, name).Scan(&id)
 					if err != nil {
-						return RoomImportResult{}, fmt.Errorf("cannot insert room %q in building %q", name, seed.name)
+						return RoomImportResult{}, fmt.Errorf("cannot insert room %q in building %q", name, buildingName)
 					}
+					roomID = &id
 				}
 				result.RoomsAdded++
 			case 1:
+				roomID = &ids[0]
 				result.RoomsReused++
 			default:
-				return RoomImportResult{}, fmt.Errorf("ambiguous database room name %q in building %q", name, seed.name)
+				return RoomImportResult{}, fmt.Errorf("ambiguous database room name %q in building %q", name, buildingName)
+			}
+			changed, err := importRoomMetadata(ctx, tx, roomID, room, dryRun)
+			if err != nil {
+				return RoomImportResult{}, fmt.Errorf("room %q in building %q: %w", name, buildingName, err)
+			}
+			if changed {
+				result.RoomsWithMetadataChanges++
 			}
 		}
 	}

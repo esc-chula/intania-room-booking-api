@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -29,13 +30,19 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile("rooms.json")
+	file, err := os.Open("rooms.json")
 	if err != nil {
 		return fmt.Errorf("read room catalog: %w", err)
 	}
-	var catalog map[string][]string
-	if err := json.Unmarshal(data, &catalog); err != nil {
-		return errors.New("rooms.json must map building names to arrays of room names")
+	defer file.Close()
+	decoder := json.NewDecoder(file)
+	decoder.DisallowUnknownFields()
+	var catalog map[string][]postgres.RoomSeed
+	if err := decoder.Decode(&catalog); err != nil {
+		return fmt.Errorf("decode rooms.json: %w", err)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return errors.New("rooms.json must contain one catalog object")
 	}
 	pool, err := database.Open(ctx, cfg)
 	if err != nil {
@@ -50,7 +57,7 @@ func run(ctx context.Context) error {
 	if cfg.ImportDryRun {
 		mode, added = "Room import preview", "to add"
 	}
-	fmt.Printf("%s: %d buildings %s, %d reused, %d rooms %s, %d reused\n",
-		mode, result.BuildingsAdded, added, result.BuildingsReused, result.RoomsAdded, added, result.RoomsReused)
+	fmt.Printf("%s: %d buildings %s, %d reused, %d rooms %s, %d reused, %d rooms with metadata changes\n",
+		mode, result.BuildingsAdded, added, result.BuildingsReused, result.RoomsAdded, added, result.RoomsReused, result.RoomsWithMetadataChanges)
 	return nil
 }

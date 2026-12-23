@@ -68,12 +68,12 @@ Return the matching visible rooms in building and room order. Include booked and
 }
 ```
 
-`code`, `building.code`, `capacity`, and `description` may be `null`. `equipment`, `rules`, and `intervals` are arrays, including when empty. `rules` contains active room-rule descriptions. The database currently has no floor or room photo metadata. The details panel can render the other fields now and add `floor` and `image_url` when the catalog has real values.
+`code`, `building.code`, `capacity`, and `description` may be `null`. `equipment`, `rules`, and `intervals` are arrays, including when empty. Use the role's equipment list when supplied and otherwise use the shared room equipment. Include active shared room rules and active rules for the catalog role. The catalog stores optional floor and remark metadata. Room photos are still outside this handoff.
 
 ### Availability and room visibility
 
-1. Start with active rooms approved for the caller's catalog. User A sees the approved Building 3 set. User B sees the broader approved set. OS and ADMIN may preview the User B catalog. Building 100 Floor 3 and the User A evening Gear Yard exception are outside this handoff. The checked-in room list is import data, so use OS-approved eligibility data in PostgreSQL.
-2. Return `earliest_booking_date` as today's Bangkok calendar date plus 14 days. Resolve hours for each room from the date override, then that weekday's configured hours, then the defaults of 08:00–20:00 Monday–Friday and 08:00–16:00 Saturday–Sunday. Return `null` for both hour fields on a closed date. For User A, cap the displayed closing time at 20:00. This search covers regular hours. User B overtime with a remark belongs to request submission.
+1. Start with active rooms with a `room_access` entry for the catalog role. User A sees the approved Building 3 set. User B sees the broader approved set. OS and ADMIN may preview the User B catalog using that role's data. Building 100 Floor 3 and the User A evening Gear Yard exception are outside this handoff.
+2. Return `earliest_booking_date` as today's Bangkok calendar date plus 14 days. Resolve hours from the room-wide date override, then that weekday's hours for the catalog role, then the defaults of 08:00–20:00 Monday–Friday and 08:00–16:00 Saturday–Sunday. Return `null` for both hour fields on a closed date. For User A, cap the displayed closing time at 20:00. This search covers regular hours. User B overtime with a remark belongs to request submission.
 3. Return all pending and approved room intervals that intersect the Bangkok date, sorted by start time and clipped to the date boundaries. Each interval contains only its times and status. An overlap is `booking.start_at < search.end_at` and `booking.end_at > search.start_at`, so adjacent intervals are allowed.
 
 | `availability.status` | When to return it | `reason` |
@@ -116,6 +116,6 @@ Return the signed-in user's current role and profile fields so the booking form 
 
 ## Implementation and acceptance
 
-- Use the existing Chi router and auth middleware. Mount both read paths with the existing unavailable-auth fallback when auth is disabled. Read search data from PostgreSQL with parameterized queries and put availability rules in the room domain service. Add catalog eligibility and location type in a Goose migration and seed them from the OS-approved room list. Update the runtime grants for the catalog and booking reads before rollout. See the [router](../internal/adapter/primary/http/router.go) and [database notes](database.md).
+- Use the existing Chi router and auth middleware. Mount both read paths with the existing unavailable-auth fallback when auth is disabled. Read search data from PostgreSQL with parameterized queries and put availability rules in the room domain service. Catalog eligibility is seeded by the room import. Location type still needs approved values and a Goose migration. Update the runtime grants for the catalog and booking reads before rollout. See the [router](../internal/adapter/primary/http/router.go) and [database notes](database.md).
 - Verify filters, role visibility, one-day time parsing, the 14-day boundary, date overrides and closures, approved and pending overlaps, and adjacent intervals. Verify sparse profiles preserve the existing JSON shape and that both endpoints reject unauthenticated requests.
 - Update Swaggo for both endpoints, regenerate the checked-in docs with `make swagger`, and run `make check` before review.

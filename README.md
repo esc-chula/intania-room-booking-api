@@ -55,7 +55,9 @@ make import-location-requests DRY_RUN=1
 make import-location-requests
 ```
 
-The room import uses `rooms.json` and reuses matches by building and room name. The request import uses `GOOGLE_SPREADSHEET_ID`, `GOOGLE_SHEET_RANGE`, and the same read-only ADC setup as the API. For example, `GOOGLE_SHEET_RANGE='จองห้อง!A9:AM'` selects the `จองห้อง` tab. The importer scans columns A through AJ from the top of that tab to find the header and import all eligible rows. Keep column A request numbers stable and unique within the tab.
+The room import matches by building and room name, preserving IDs used by existing requests. Each room in `rooms.json` can supply shared details and an `access` entry for each eligible requester role. Each entry can specify remarks, equipment, rules, and regular hours in Bangkok time. Use an `[open, close]` pair in `HH:MM` for `weekdays`, `weekends`, `saturday`, or `sunday`. Omitted fields preserve existing values. The import adds missing access and rules, updates supplied fields and hours, and reports how many rooms have changes. Removing an entry from the file does not remove it from the database.
+
+The request import uses `GOOGLE_SPREADSHEET_ID`, `GOOGLE_SHEET_RANGE`, and the same read-only ADC setup as the API. For example, `GOOGLE_SHEET_RANGE='จองห้อง!A9:AM'` selects the `จองห้อง` tab. The importer scans columns A through AJ from the top of that tab to find the header and import all eligible rows. Keep column A request numbers stable and unique within the tab.
 
 Review the preview output for skipped Sheet rows and approved room/time overlaps. Correct skipped rows in the Sheet and rerun the command. Approved overlaps retain their source status. Times are interpreted in Bangkok time. New users receive their configured Chula email and `USER_A` role. The request contact email comes from AJ and can be blank. Existing rooms, users, and imported requests are reused on reruns. Edits to previously imported requests require a separate data correction. Use `DRY_RUN=1` for a read-only preview of either command.
 

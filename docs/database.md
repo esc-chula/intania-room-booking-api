@@ -32,6 +32,14 @@ Down locks the affected tables and refuses to proceed if any table introduced by
 
 Apply migrations separately from API startup through `make migrate-up` or the existing deployment workflow. The current API still accesses only `users` and `oauth_states`, so existing runtime grants remain sufficient. Deploy the timestamp-write change with migration `00005`; ensure older API revisions cannot write using their timezone-free expression under a non-UTC session. When rolling back, coordinate the older API code with restoration of the old timestamp types.
 
+## Room catalog (migration `00006`)
+
+Rooms have optional shared remarks and floors. `room_access` grants a room to `USER_A` or `USER_B` and can store a role-specific remark and equipment list. A NULL list uses the room's shared equipment and an empty list grants no items. OS and ADMIN keep their separate management roles.
+
+Role-specific weekly hours and rules reference a room access entry. Weekly hours are unique for each room, role, and day, with Monday as 1 and Sunday as 7. A NULL role on an existing hours row leaves that row unassigned. A NULL role on a rule makes it shared. Date overrides still apply to the whole room. The importer omits uncertain hours and keeps fees and temporary restrictions as text for review.
+
+Apply `00006` before running the updated importer. Down refuses to remove populated room access, remarks, or floors. Preserve the data explicitly before rolling back.
+
 PostgreSQL integration tests use temporary schemas and opt in with `TEST_DATABASE_URL`:
 
 ```sh

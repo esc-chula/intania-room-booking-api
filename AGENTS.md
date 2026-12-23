@@ -74,7 +74,7 @@ The process runs without PostgreSQL, but the Sheets endpoints return 503 because
 | `make migrate-down` | Roll back the latest migration; inspect its impact first. |
 | `make bootstrap-admin` | Insert or promote listed student IDs to ADMIN. |
 | `make bootstrap-os` | Insert or promote listed student IDs to OS without demoting ADMIN. |
-| `make import-rooms` | Load the buildings and rooms in `rooms.json`. |
+| `make import-rooms` | Load buildings, rooms, requester access, opening hours, and catalog details from `rooms.json`. |
 | `make import-location-requests` | Import legacy location requests from the configured Google Sheets tab. |
 | `make run` | Source and export `.env`, then run `go run ./cmd/api`. |
 | `make fmt` / `make fmt-check` | Apply or check gofmt formatting. |
@@ -117,6 +117,8 @@ Use explicit Goose migrations under `db/migrations/`, starting with `00001_init_
 Migrations `00001`–`00004` establish the original booking schema, OAuth states, room equipment, and three booking statuses. Migration `00005` replaces empty legacy booking tables with shared `requests`, five request subtypes, and `location_request_occurrences`; adds projects, borrowable equipment, parking areas, and external identities; simplifies room rules; and makes opening hours unique per room/day. Up requires empty legacy booking and room-rule tables. Down requires empty new domain tables and room rules, and no non-NULL user titles. See `docs/database.md` for the guards and timestamp conversions. Users retain nullable first/last names, email, student ID, phone, and the normalized-email unique index, and gain nullable `title`. All timestamps are `timestamptz`; defaults exist only where documented in the DBML. OAuth states retain hashed state and the PKCE verifier, with nullable `created_at` metadata. External identities are schema-only; Google subjects are not currently written there. Preserve existing relationships and constraints unless a requirement explicitly changes them.
 
 Important multi-step writes must be atomic. Creating a request and its room reservations belongs in one transaction. Approval must safely coordinate conflict checking, status changes, and audit writes under concurrent requests; an unprotected check followed by an update is insufficient. Keep transaction handling inside repository/application operations, outside HTTP handlers.
+
+Migration `00006` adds optional room remarks and floors, requester eligibility in `room_access`, and role-specific regular opening hours and rules. Only USER_A and USER_B receive requester access entries. OS and ADMIN manage bookings separately. Date overrides apply to the whole room.
 
 ## Booking, Availability & Audit Requirements
 
