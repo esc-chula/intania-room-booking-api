@@ -246,7 +246,6 @@ Table other_requests {
 Table room_access {
   room_id uuid [not null]
   role user_role [not null, note: 'USER_A or USER_B']
-  remark text
   equipment text[] [note: 'Requestable items for this role']
 
   indexes {

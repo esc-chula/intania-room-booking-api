@@ -70,13 +70,11 @@ func importRoomMetadata(ctx context.Context, tx pgx.Tx, roomID *string, room Roo
 		access := room.Access[role]
 		if err := apply("room access for "+role, `
 			SELECT NOT EXISTS (SELECT 1 FROM room_access WHERE room_id = $1::uuid AND role = $2::user_role
-				AND remark IS NOT DISTINCT FROM COALESCE($3, remark)
-				AND equipment IS NOT DISTINCT FROM COALESCE($4, equipment))`, `
-			INSERT INTO room_access (room_id, role, remark, equipment)
-			VALUES ($1::uuid, $2::user_role, $3, $4)
+				AND equipment IS NOT DISTINCT FROM COALESCE($3, equipment))`, `
+			INSERT INTO room_access (room_id, role, equipment)
+			VALUES ($1::uuid, $2::user_role, $3)
 			ON CONFLICT (room_id, role) DO UPDATE
-			SET remark = COALESCE(EXCLUDED.remark, room_access.remark),
-				equipment = COALESCE(EXCLUDED.equipment, room_access.equipment)`, role, access.Remark, access.Equipment); err != nil {
+			SET equipment = COALESCE(EXCLUDED.equipment, room_access.equipment)`, role, access.Equipment); err != nil {
 			return false, err
 		}
 		if err := addRules(&role, access.Rules); err != nil {

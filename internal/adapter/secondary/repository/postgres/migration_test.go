@@ -14,6 +14,7 @@ import (
 
 const requestSchemaMigration = "00005_expand_request_schema.sql"
 const roomEquipmentMigration = "00007_move_room_equipment_to_access.sql"
+const roomRemarksMigration = "00008_move_access_remarks_to_rooms.sql"
 
 const (
 	migrationUserID      = "11111111-1111-4111-8111-111111111111"
@@ -262,6 +263,50 @@ func TestRoomEquipmentMovesToRoleAccess(t *testing.T) {
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE equipment = '{}'::text[]`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE role = 'USER_A' AND equipment = ARRAY['Projector']`, 1)
+}
+
+func TestAccessRemarksMoveToRooms(t *testing.T) {
+	pool := testPoolAtVersion(t, 7)
+	seedMigrationResources(t, pool)
+	execSQL(t, pool, `
+		INSERT INTO rooms (id, building_id, name, remark)
+		SELECT gen_random_uuid(), b.id, notes.name, notes.remark
+		FROM buildings b CROSS JOIN (VALUES
+			('Access only', NULL), ('Both notes', 'Renovation'),
+			('Same note', 'Bring ID'), ('Blank note', NULL)
+		) AS notes(name, remark);
+
+		INSERT INTO room_access (room_id, role, remark)
+		SELECT r.id, notes.role::user_role, notes.remark
+		FROM rooms r JOIN (VALUES
+			('Access only', 'USER_B', 'Guest access only'),
+			('Both notes', 'USER_A', 'Different weekend fee'),
+			('Both notes', 'USER_B', 'Weekend fee'),
+			('Same note', 'USER_A', 'Bring ID'),
+			('Same note', 'USER_B', 'Bring ID'),
+			('Blank note', 'USER_B', E' \n ')
+		) AS notes(name, role, remark) ON notes.name = r.name`)
+	if err := applyMigration(t, pool, roomRemarksMigration, "Up"); err == nil || !strings.Contains(err.Error(), "conflicting access remarks for room") {
+		t.Fatalf("wanted conflicting access remarks to block migration, got %v", err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Access only' AND remark IS NULL`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE remark = 'Different weekend fee'`, 1)
+
+	execSQL(t, pool, `UPDATE room_access SET remark = 'Weekend fee' WHERE remark = 'Different weekend fee'`)
+	if err := applyMigration(t, pool, roomRemarksMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	wantSQLError(t, pool, "42703", `SELECT remark FROM room_access`)
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Access only' AND remark = 'Guest access only'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Both notes' AND remark = E'Renovation\n\nWeekend fee'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Same note' AND remark = 'Bring ID'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Blank note' AND remark IS NULL`, 1)
+
+	if err := applyMigration(t, pool, roomRemarksMigration, "Down"); err != nil {
+		t.Fatal(err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE remark IS NOT NULL`, 0)
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Both notes' AND remark = E'Renovation\n\nWeekend fee'`, 1)
 }
 
 func TestUserTimestampWritesInNonUTCTimezone(t *testing.T) {

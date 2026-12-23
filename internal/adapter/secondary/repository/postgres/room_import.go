@@ -27,7 +27,6 @@ type RoomSeed struct {
 }
 
 type RoomAccessSeed struct {
-	Remark    *string             `json:"remark"`
 	Equipment []string            `json:"equipment"`
 	Rules     []string            `json:"rules"`
 	Hours     map[string][]string `json:"hours"`
