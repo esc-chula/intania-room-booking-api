@@ -82,7 +82,6 @@ Table rooms {
   description text
   remark text
   floor int
-  equipment text[] [not null, default: `'{}'`]
   active boolean [default: true]
 
   created_at timestamptz
@@ -248,7 +247,7 @@ Table room_access {
   room_id uuid [not null]
   role user_role [not null, note: 'USER_A or USER_B']
   remark text
-  equipment text[] [note: 'NULL uses the shared room equipment list']
+  equipment text[] [note: 'Requestable items for this role']
 
   indexes {
     (room_id, role) [pk]

@@ -13,6 +13,7 @@ import (
 )
 
 const requestSchemaMigration = "00005_expand_request_schema.sql"
+const roomEquipmentMigration = "00007_move_room_equipment_to_access.sql"
 
 const (
 	migrationUserID      = "11111111-1111-4111-8111-111111111111"
@@ -226,19 +227,41 @@ func TestRequestSchemaStatusAndDefaults(t *testing.T) {
 		t.Fatalf("submitted_at default: %v %v", submitted, err)
 	}
 	wantSQLError(t, pool, "23502", `UPDATE requests SET submitted_at = NULL`)
-	for _, tableColumn := range []struct{ table, column string }{{"rooms", "equipment"}, {"location_request_occurrences", "requested_equipment"}} {
-		var equipment []string
-		if err := pool.QueryRow(ctx, `SELECT `+tableColumn.column+` FROM `+tableColumn.table).Scan(&equipment); err != nil || equipment == nil || len(equipment) != 0 {
-			t.Fatalf("%s array default: %v %v", tableColumn.table, equipment, err)
-		}
-		wantSQLError(t, pool, "23502", `UPDATE `+tableColumn.table+` SET `+tableColumn.column+` = NULL`)
+	var equipment []string
+	if err := pool.QueryRow(ctx, `SELECT requested_equipment FROM location_request_occurrences`).Scan(&equipment); err != nil || equipment == nil || len(equipment) != 0 {
+		t.Fatalf("requested equipment array default: %v %v", equipment, err)
 	}
+	wantSQLError(t, pool, "23502", `UPDATE location_request_occurrences SET requested_equipment = NULL`)
 	// Defaults do not act as update triggers.
 	execSQL(t, pool, `UPDATE projects SET updated_at = '2000-01-01T00:00:00Z'; UPDATE projects SET name = 'Changed'`)
 	var maintained bool
 	if err := pool.QueryRow(ctx, `SELECT updated_at = '2000-01-01T00:00:00Z'::timestamptz FROM projects`).Scan(&maintained); err != nil || !maintained {
 		t.Fatalf("unexpected updated_at trigger: %t %v", maintained, err)
 	}
+}
+
+func TestRoomEquipmentMovesToRoleAccess(t *testing.T) {
+	pool := testPoolAtVersion(t, 6)
+	seedMigrationResources(t, pool)
+	execSQL(t, pool, `UPDATE rooms SET equipment = ARRAY['Projector']`)
+	if err := applyMigration(t, pool, roomEquipmentMigration, "Up"); err == nil || !strings.Contains(err.Error(), "requires reviewed room access") {
+		t.Fatalf("wanted a guard for shared equipment with no eligible roles, got %v", err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE equipment = ARRAY['Projector']`, 1)
+	execSQL(t, pool, `INSERT INTO room_access (room_id, role, equipment)
+		VALUES ($1, 'USER_A', NULL), ($1, 'USER_B', '{}'::text[])`, migrationRoomID)
+	if err := applyMigration(t, pool, roomEquipmentMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	wantSQLError(t, pool, "42703", `SELECT equipment FROM rooms`)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE role = 'USER_A' AND equipment = ARRAY['Projector']`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE role = 'USER_B' AND equipment = '{}'::text[]`, 1)
+
+	if err := applyMigration(t, pool, roomEquipmentMigration, "Down"); err != nil {
+		t.Fatal(err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE equipment = '{}'::text[]`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE role = 'USER_A' AND equipment = ARRAY['Projector']`, 1)
 }
 
 func TestUserTimestampWritesInNonUTCTimezone(t *testing.T) {

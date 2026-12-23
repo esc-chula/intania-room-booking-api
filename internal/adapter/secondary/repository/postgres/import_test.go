@@ -20,17 +20,17 @@ func TestRoomImportIntegration(t *testing.T) {
 	catalog := map[string][]RoomSeed{
 		"ENG 100": {
 			{
-				Name: "301", Floor: &floor, Remark: &remark, Equipment: []string{"Projector"},
+				Name: "301", Floor: &floor, Remark: &remark,
 				Rules: []string{"Return the key"},
 				Access: map[string]RoomAccessSeed{
-					"USER_A": {Hours: map[string][]string{"weekdays": {"16:00", "20:00"}, "weekends": {"08:00", "16:00"}}},
+					"USER_A": {Equipment: []string{"Projector"}, Hours: map[string][]string{"weekdays": {"16:00", "20:00"}, "weekends": {"08:00", "16:00"}}},
 					"USER_B": {Remark: &roleRemark, Equipment: []string{"Screen"},
 						Hours: map[string][]string{"weekdays": {"08:00", "20:00"}}, Rules: []string{"Ask staff"}},
 				},
 			},
 			{Name: "Large meeting", Access: map[string]RoomAccessSeed{"USER_B": {}}},
 		},
-		"ลานกิจกรรม": {{Name: "ลานเกียร์", Equipment: []string{}}},
+		"ลานกิจกรรม": {{Name: "ลานเกียร์"}},
 	}
 	execSQL(t, pool, `
 		INSERT INTO buildings (id, name, code) VALUES (gen_random_uuid(), 'ENG 100', 'existing-building');
@@ -39,6 +39,9 @@ func TestRoomImportIntegration(t *testing.T) {
 		INSERT INTO room_opening_hours (id, room_id, day_of_week, open_time, close_time)
 		VALUES (gen_random_uuid(), '`+migrationRoomID+`', 1, '09:00', '18:00')`)
 	if err := applyMigration(t, pool, "00006_room_access.sql", "Up"); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMigration(t, pool, roomEquipmentMigration, "Up"); err != nil {
 		t.Fatal(err)
 	}
 	want := RoomImportResult{BuildingsAdded: 1, BuildingsReused: 1, RoomsAdded: 2, RoomsReused: 1, RoomsWithMetadataChanges: 2}
@@ -61,8 +64,10 @@ func TestRoomImportIntegration(t *testing.T) {
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM buildings WHERE code = 'existing-building'`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE id = '`+migrationRoomID+`' AND name = '301' AND capacity = 50
-		AND NOT active AND floor = 3 AND remark = 'ข้อควรระวัง' AND equipment = ARRAY['Projector']`, 1)
+		AND NOT active AND floor = 3 AND remark = 'ข้อควรระวัง'`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Large meeting' AND capacity IS NULL AND description IS NULL AND code IS NULL`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE room_id = '`+migrationRoomID+`'
+		AND role = 'USER_A' AND equipment = ARRAY['Projector']`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE room_id = '`+migrationRoomID+`'
 		AND role = 'USER_B' AND remark = 'มีค่าล่วงเวลา' AND equipment = ARRAY['Screen']`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM room_rules WHERE room_id = '`+migrationRoomID+`'
@@ -86,17 +91,21 @@ func TestRoomImportIntegration(t *testing.T) {
 		t.Fatalf("changed schedule import = %+v, %v; want %+v", result, err, preview)
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM room_opening_hours WHERE role = 'USER_B' AND open_time = '09:00' AND close_time = '19:00'`, 5)
-	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE role = 'USER_B' AND remark = 'มีค่าล่วงเวลา'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE role = 'USER_B' AND remark = 'มีค่าล่วงเวลา'
+		AND equipment = ARRAY['Screen']`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE remark = 'ข้อควรระวัง'`, 1)
-	if err := applyMigration(t, pool, "00006_room_access.sql", "Down"); err == nil || !strings.Contains(err.Error(), "rollback requires empty room_access") {
-		t.Fatalf("wanted catalog rollback guard, got %v", err)
-	}
 	execSQL(t, pool, `INSERT INTO rooms (id, building_id, name) SELECT gen_random_uuid(), id, ' 301 ' FROM buildings WHERE name = 'ENG 100'`)
 	catalog["A new building"] = []RoomSeed{{Name: "New room"}}
 	if _, err := ImportRooms(ctx, pool, catalog, false); err == nil || !strings.Contains(err.Error(), "ambiguous database room") {
 		t.Fatalf("wanted ambiguity error, got %v", err)
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM buildings WHERE name = 'A new building'`, 0)
+	if err := applyMigration(t, pool, roomEquipmentMigration, "Down"); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMigration(t, pool, "00006_room_access.sql", "Down"); err == nil || !strings.Contains(err.Error(), "rollback requires empty room_access") {
+		t.Fatalf("wanted catalog rollback guard, got %v", err)
+	}
 }
 
 func TestRoomCatalogAccess(t *testing.T) {

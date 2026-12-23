@@ -29,17 +29,14 @@ func importRoomMetadata(ctx context.Context, tx pgx.Tx, roomID *string, room Roo
 		return nil
 	}
 
-	// New rooms already default to an empty shared equipment list.
-	hasSharedDetails := room.Floor != nil || room.Remark != nil || len(room.Equipment) > 0
-	if hasSharedDetails || (roomID != nil && room.Equipment != nil) {
+	if room.Floor != nil || room.Remark != nil {
 		if err := apply("room details", `
 			SELECT NOT EXISTS (SELECT 1 FROM rooms WHERE id = $1::uuid
 				AND floor IS NOT DISTINCT FROM COALESCE($2, floor)
-				AND remark IS NOT DISTINCT FROM COALESCE($3, remark)
-				AND equipment = COALESCE($4, equipment))`, `
+				AND remark IS NOT DISTINCT FROM COALESCE($3, remark))`, `
 			UPDATE rooms SET floor = COALESCE($2, floor), remark = COALESCE($3, remark),
-				equipment = COALESCE($4, equipment), updated_at = CURRENT_TIMESTAMP
-			WHERE id = $1::uuid`, room.Floor, room.Remark, room.Equipment); err != nil {
+				updated_at = CURRENT_TIMESTAMP
+			WHERE id = $1::uuid`, room.Floor, room.Remark); err != nil {
 			return false, err
 		}
 	}
