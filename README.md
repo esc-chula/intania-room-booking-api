@@ -44,6 +44,17 @@ You need Go 1.26.8, Make, Docker Compose, the Google Cloud CLI, a Google Cloud p
 
    `make run` loads `.env`. If you use `go run ./cmd/api` directly, export those variables yourself. The default address is `http://localhost:8080`.
 
+## Import the project catalog
+
+After `make migrate-up`, preview and import the catalog in `projects.json` using the exported `DATABASE_URL` or the value in `.env`.
+
+```sh
+make import-projects DRY_RUN=1
+make import-projects
+```
+
+The importer matches projects by code. A name change preserves the project's ID and active status. Both commands report changed and unchanged counts. Projects absent from the catalog are kept.
+
 ## Import legacy rooms and location requests
 
 Apply the schema with `make migrate-up`. Preview the room catalog, then load it before previewing requests. These commands use the exported `DATABASE_URL` or fall back to `.env` when it is unset.

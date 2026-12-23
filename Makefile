@@ -5,7 +5,7 @@ SWAG := $(TOOLS_DIR)/swag
 GOOSE := $(TOOLS_DIR)/goose
 SWAG_ARGS := -g main.go -d ./cmd/api,./internal/adapter/primary/http,./internal/core/domain/auth,./internal/core/domain/user,./internal/core/domain/sheetbooking --parseInternal
 
-.PHONY: db-up db-down migrate-up migrate-down bootstrap-admin bootstrap-os import-rooms import-location-requests run fmt fmt-check vet test build tools swagger swagger-check check
+.PHONY: db-up db-down migrate-up migrate-down bootstrap-admin bootstrap-os import-rooms import-location-requests import-projects run fmt fmt-check vet test build tools swagger swagger-check check
 
 db-up:
 	docker compose up -d --wait db
@@ -31,7 +31,7 @@ bootstrap-admin:
 bootstrap-os:
 	@set -eu; if [ -z "$${DATABASE_URL:-}" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; go run ./cmd/bootstrap-os
 
-import-rooms import-location-requests:
+import-rooms import-location-requests import-projects:
 	@set -eu; set --; \
 		if [ "$${DRY_RUN+x}" ]; then set -- "$$@" "DRY_RUN=$$DRY_RUN"; fi; \
 		if [ "$${GOOGLE_SPREADSHEET_ID+x}" ]; then set -- "$$@" "GOOGLE_SPREADSHEET_ID=$$GOOGLE_SPREADSHEET_ID"; fi; \
