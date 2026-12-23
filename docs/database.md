@@ -44,6 +44,8 @@ Migration `00007` copies any nonempty shared equipment list into existing room a
 
 Migration `00008` moves access remarks into `rooms.remark`, keeping any existing room note first. It skips blank and duplicate notes. If two roles have different remarks for a room, it reports the room ID and stops without changes. Reconcile those remarks before retrying. Down restores the empty access remark column and leaves consolidated notes on rooms. Apply the migration before importing the updated catalog.
 
+Migration `00009` drops `buildings.code`. Buildings use their UUID for relationships and their name for catalog labels such as `ENG 3`. Any stored codes are removed. Down restores a nullable `varchar` column with NULL values.
+
 PostgreSQL integration tests use temporary schemas and opt in with `TEST_DATABASE_URL`:
 
 ```sh

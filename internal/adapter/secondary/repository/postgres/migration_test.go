@@ -15,6 +15,7 @@ import (
 const requestSchemaMigration = "00005_expand_request_schema.sql"
 const roomEquipmentMigration = "00007_move_room_equipment_to_access.sql"
 const roomRemarksMigration = "00008_move_access_remarks_to_rooms.sql"
+const buildingCodeMigration = "00009_drop_building_code.sql"
 
 const (
 	migrationUserID      = "11111111-1111-4111-8111-111111111111"
@@ -307,6 +308,23 @@ func TestAccessRemarksMoveToRooms(t *testing.T) {
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE remark IS NOT NULL`, 0)
 	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Both notes' AND remark = E'Renovation\n\nWeekend fee'`, 1)
+}
+
+func TestBuildingCodeRemoval(t *testing.T) {
+	pool := testPoolAtVersion(t, 8)
+	seedMigrationResources(t, pool)
+	execSQL(t, pool, `UPDATE buildings SET code = 'ENG 3'`)
+	if err := applyMigration(t, pool, buildingCodeMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	wantSQLError(t, pool, "42703", `SELECT code FROM buildings`)
+	assertImportCount(t, pool, `SELECT count(*) FROM buildings WHERE id = '`+migrationRoomID+`' AND name = 'Building'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE id = '`+migrationRoomID+`'
+		AND building_id = '`+migrationRoomID+`' AND name = 'Room'`, 1)
+	if err := applyMigration(t, pool, buildingCodeMigration, "Down"); err != nil {
+		t.Fatal(err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM buildings WHERE id = '`+migrationRoomID+`' AND code IS NULL`, 1)
 }
 
 func TestUserTimestampWritesInNonUTCTimezone(t *testing.T) {

@@ -33,7 +33,7 @@ func TestRoomImportIntegration(t *testing.T) {
 		"ลานกิจกรรม": {{Name: "ลานเกียร์"}},
 	}
 	execSQL(t, pool, `
-		INSERT INTO buildings (id, name, code) VALUES (gen_random_uuid(), 'ENG 100', 'existing-building');
+		INSERT INTO buildings (id, name) VALUES ('`+migrationRoomID+`', 'ENG 100');
 		INSERT INTO rooms (id, building_id, name, capacity, active)
 		SELECT '`+migrationRoomID+`', id, '301', 50, false FROM buildings WHERE name = 'ENG 100';
 		INSERT INTO room_opening_hours (id, room_id, day_of_week, open_time, close_time)
@@ -45,6 +45,9 @@ func TestRoomImportIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := applyMigration(t, pool, roomRemarksMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMigration(t, pool, buildingCodeMigration, "Up"); err != nil {
 		t.Fatal(err)
 	}
 	want := RoomImportResult{BuildingsAdded: 1, BuildingsReused: 1, RoomsAdded: 2, RoomsReused: 1, RoomsWithMetadataChanges: 2}
@@ -65,9 +68,9 @@ func TestRoomImportIntegration(t *testing.T) {
 	if result, err = ImportRooms(ctx, pool, catalog, false); err != nil || result != (RoomImportResult{BuildingsReused: 2, RoomsReused: 3}) {
 		t.Fatalf("room rerun = %+v, %v", result, err)
 	}
-	assertImportCount(t, pool, `SELECT count(*) FROM buildings WHERE code = 'existing-building'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM buildings WHERE id = '`+migrationRoomID+`' AND name = 'ENG 100'`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE id = '`+migrationRoomID+`' AND name = '301' AND capacity = 50
-		AND NOT active AND floor = 3 AND remark = 'ข้อควรระวัง'`, 1)
+		AND building_id = '`+migrationRoomID+`' AND NOT active AND floor = 3 AND remark = 'ข้อควรระวัง'`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Large meeting' AND capacity IS NULL AND description IS NULL AND code IS NULL`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE room_id = '`+migrationRoomID+`'
 		AND role = 'USER_A' AND equipment = ARRAY['Projector']`, 1)
@@ -102,6 +105,9 @@ func TestRoomImportIntegration(t *testing.T) {
 		t.Fatalf("wanted ambiguity error, got %v", err)
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM buildings WHERE name = 'A new building'`, 0)
+	if err := applyMigration(t, pool, buildingCodeMigration, "Down"); err != nil {
+		t.Fatal(err)
+	}
 	if err := applyMigration(t, pool, roomRemarksMigration, "Down"); err != nil {
 		t.Fatal(err)
 	}

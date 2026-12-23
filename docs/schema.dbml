@@ -69,7 +69,6 @@ Table oauth_states {
 Table buildings {
   id uuid [pk]
   name varchar [not null]
-  code varchar
 }
 
 Table rooms {

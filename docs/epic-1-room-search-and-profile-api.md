@@ -36,8 +36,7 @@ Return the matching visible rooms in building and room order. Include booked and
       "name": "Room 305",
       "building": {
         "id": "94f29018-28d8-48a3-96d7-b2a4961cfcec",
-        "code": "ENG 3",
-        "name": "Engineering Building 3"
+        "name": "ENG 3"
       },
       "location_type": "classroom",
       "capacity": 40,
@@ -68,7 +67,7 @@ Return the matching visible rooms in building and room order. Include booked and
 }
 ```
 
-`code`, `building.code`, `capacity`, and `description` may be `null`. `equipment`, `rules`, and `intervals` are arrays, including when empty. Read requestable equipment from the catalog role's `room_access` entry. A NULL list becomes an empty array. Include active shared room rules and active rules for the catalog role. The catalog stores optional floor and remark metadata. Room photos are still outside this handoff.
+`code`, `capacity`, and `description` may be `null`. `building` contains its UUID and name. `equipment`, `rules`, and `intervals` are arrays, including when empty. Read requestable equipment from the catalog role's `room_access` entry. A NULL list becomes an empty array. Include active shared room rules and active rules for the catalog role. The catalog stores optional floor and remark metadata. Room photos are still outside this handoff.
 
 ### Availability and room visibility
 
