@@ -119,7 +119,7 @@ Migrations `00001`–`00004` establish the original booking schema, OAuth states
 
 Important multi-step writes must be atomic. Creating a request and its room reservations belongs in one transaction. Approval must safely coordinate conflict checking, status changes, and audit writes under concurrent requests; an unprotected check followed by an update is insufficient. Keep transaction handling inside repository/application operations, outside HTTP handlers.
 
-Migration `00006` adds optional room remarks and floors, requester eligibility in `room_access`, and role-specific regular opening hours and rules. Migration `00007` makes `room_access` the only source of requestable room equipment. Migration `00008` consolidates catalog remarks in `rooms.remark`. Only USER_A and USER_B receive requester access entries. OS and ADMIN manage bookings separately. Date overrides apply to the whole room.
+Migration `00006` adds optional room remarks and floors, requester eligibility in `room_access`, and role-specific regular opening hours and rules. Migration `00007` makes `room_access` the only source of requestable room equipment. Migration `00008` consolidates catalog remarks in `rooms.remark`. Migration `00010` makes rules apply to the whole room. Only USER_A and USER_B receive requester access entries. OS and ADMIN manage bookings separately. Date overrides apply to the whole room.
 
 ## Booking, Availability & Audit Requirements
 

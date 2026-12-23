@@ -36,7 +36,7 @@ Apply migrations separately from API startup through `make migrate-up` or the ex
 
 Rooms have optional remarks and floors. `room_access` grants a room to `USER_A` or `USER_B` and can store a role-specific list of requestable equipment. OS and ADMIN keep their separate management roles.
 
-Role-specific weekly hours and rules reference a room access entry. Weekly hours are unique for each room, role, and day, with Monday as 1 and Sunday as 7. A NULL role on an existing hours row leaves that row unassigned. A NULL role on a rule makes it shared. Date overrides still apply to the whole room. The importer omits uncertain hours and keeps fees and temporary restrictions as text for review.
+Role-specific weekly hours reference a room access entry. Weekly hours are unique for each room, role, and day, with Monday as 1 and Sunday as 7. A NULL role on an existing hours row leaves that row unassigned. Rules and date overrides apply to the whole room. The importer omits uncertain hours and keeps fees and temporary restrictions as text for review.
 
 Migration `00006` refuses to roll back if room access, remarks, or floors contain data. Preserve the data explicitly before rolling back.
 
@@ -45,6 +45,8 @@ Migration `00007` copies any nonempty shared equipment list into existing room a
 Migration `00008` moves access remarks into `rooms.remark`, keeping any existing room note first. It skips blank and duplicate notes. If two roles have different remarks for a room, it reports the room ID and stops without changes. Reconcile those remarks before retrying. Down restores the empty access remark column and leaves consolidated notes on rooms. Apply the migration before importing the updated catalog.
 
 Migration `00009` drops `buildings.code`. Buildings use their UUID for relationships and their name for catalog labels such as `ENG 3`. Any stored codes are removed. Down restores a nullable `varchar` column with NULL values.
+
+Migration `00010` removes role assignments from room rules. It preserves every rule row, including duplicates and inactive rules. Down restores the nullable role and its foreign key with NULL values. Apply the migration before importing the updated catalog.
 
 PostgreSQL integration tests use temporary schemas and opt in with `TEST_DATABASE_URL`:
 

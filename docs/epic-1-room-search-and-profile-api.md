@@ -67,7 +67,7 @@ Return the matching visible rooms in building and room order. Include booked and
 }
 ```
 
-`code`, `capacity`, and `description` may be `null`. `building` contains its UUID and name. `equipment`, `rules`, and `intervals` are arrays, including when empty. Read requestable equipment from the catalog role's `room_access` entry. A NULL list becomes an empty array. Include active shared room rules and active rules for the catalog role. The catalog stores optional floor and remark metadata. Room photos are still outside this handoff.
+`code`, `capacity`, and `description` may be `null`. `building` contains its UUID and name. `equipment`, `rules`, and `intervals` are arrays, including when empty. Read requestable equipment from the catalog role's `room_access` entry. A NULL list becomes an empty array. Include each distinct active rule description for the room. The catalog stores optional floor and remark metadata. Room photos are still outside this handoff.
 
 ### Availability and room visibility
 

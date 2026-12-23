@@ -41,26 +41,21 @@ func importRoomMetadata(ctx context.Context, tx pgx.Tx, roomID *string, room Roo
 		}
 	}
 
-	const missingRules = `FROM unnest($3::text[]) AS rule(description)
-		WHERE NOT EXISTS (SELECT 1 FROM room_rules
-			WHERE room_id = $1::uuid AND role IS NOT DISTINCT FROM $2::user_role
-			AND description = rule.description)`
-	addRules := func(role *string, rules []string) error {
-		if len(rules) == 0 {
-			return nil
-		}
-		for _, rule := range rules {
+	if len(room.Rules) > 0 {
+		for _, rule := range room.Rules {
 			if strings.TrimSpace(rule) == "" {
-				return fmt.Errorf("empty room rule")
+				return false, fmt.Errorf("empty room rule")
 			}
 		}
-		return apply("room rules", `SELECT EXISTS (SELECT 1 `+missingRules+`)`, `
-			INSERT INTO room_rules (id, room_id, role, description)
-			SELECT gen_random_uuid(), $1::uuid, $2::user_role, description FROM
-				(SELECT DISTINCT description `+missingRules+`) AS missing`, role, rules)
-	}
-	if err := addRules(nil, room.Rules); err != nil {
-		return false, err
+		const missingRules = `FROM unnest($2::text[]) AS rule(description)
+			WHERE NOT EXISTS (SELECT 1 FROM room_rules
+				WHERE room_id = $1::uuid AND description = rule.description)`
+		if err := apply("room rules", `SELECT EXISTS (SELECT 1 `+missingRules+`)`, `
+			INSERT INTO room_rules (id, room_id, description)
+			SELECT gen_random_uuid(), $1::uuid, description FROM
+				(SELECT DISTINCT description `+missingRules+`) AS missing`, room.Rules); err != nil {
+			return false, err
+		}
 	}
 
 	for _, role := range slices.Sorted(maps.Keys(room.Access)) {
@@ -77,10 +72,6 @@ func importRoomMetadata(ctx context.Context, tx pgx.Tx, roomID *string, room Roo
 			SET equipment = COALESCE(EXCLUDED.equipment, room_access.equipment)`, role, access.Equipment); err != nil {
 			return false, err
 		}
-		if err := addRules(&role, access.Rules); err != nil {
-			return false, err
-		}
-
 		seenDays := map[int32]bool{}
 		for _, group := range slices.Sorted(maps.Keys(access.Hours)) {
 			window := access.Hours[group]

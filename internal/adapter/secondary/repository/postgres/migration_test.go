@@ -16,6 +16,7 @@ const requestSchemaMigration = "00005_expand_request_schema.sql"
 const roomEquipmentMigration = "00007_move_room_equipment_to_access.sql"
 const roomRemarksMigration = "00008_move_access_remarks_to_rooms.sql"
 const buildingCodeMigration = "00009_drop_building_code.sql"
+const roomRuleRoleMigration = "00010_drop_room_rule_role.sql"
 
 const (
 	migrationUserID      = "11111111-1111-4111-8111-111111111111"
@@ -325,6 +326,45 @@ func TestBuildingCodeRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM buildings WHERE id = '`+migrationRoomID+`' AND code IS NULL`, 1)
+}
+
+func TestRoomRulesBecomeShared(t *testing.T) {
+	pool := testPoolAtVersion(t, 9)
+	seedMigrationResources(t, pool)
+	execSQL(t, pool, `INSERT INTO room_access (room_id, role) VALUES ($1, 'USER_A')`, migrationRoomID)
+	execSQL(t, pool, `INSERT INTO room_rules (id, room_id, role, description, active) VALUES
+		(gen_random_uuid(), $1, NULL, 'Return the key', true),
+		(gen_random_uuid(), $1, 'USER_A', 'Return the key', false),
+		(gen_random_uuid(), $1, 'USER_A', 'Ask staff', true)`, migrationRoomID)
+
+	snapshot := func() string {
+		t.Helper()
+		var result string
+		err := pool.QueryRow(context.Background(), `SELECT
+			jsonb_agg(jsonb_build_array(id, room_id, description, active) ORDER BY id)::text
+			FROM room_rules`).Scan(&result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	before := snapshot()
+	if err := applyMigration(t, pool, roomRuleRoleMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	wantSQLError(t, pool, "42703", `SELECT role FROM room_rules`)
+	if got := snapshot(); got != before {
+		t.Fatalf("room rules changed after migration: %s", got)
+	}
+
+	if err := applyMigration(t, pool, roomRuleRoleMigration, "Down"); err != nil {
+		t.Fatal(err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM room_rules WHERE role IS NULL`, 3)
+	wantSQLError(t, pool, "23503", `UPDATE room_rules SET role = 'USER_B'`)
+	if got := snapshot(); got != before {
+		t.Fatalf("room rules changed after rollback: %s", got)
+	}
 }
 
 func TestUserTimestampWritesInNonUTCTimezone(t *testing.T) {

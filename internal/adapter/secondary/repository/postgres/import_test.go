@@ -21,11 +21,11 @@ func TestRoomImportIntegration(t *testing.T) {
 		"ENG 100": {
 			{
 				Name: "301", Floor: &floor, Remark: &remark,
-				Rules: []string{"Return the key"},
+				Rules: []string{"Return the key", "Ask staff"},
 				Access: map[string]RoomAccessSeed{
 					"USER_A": {Equipment: []string{"Projector"}, Hours: map[string][]string{"weekdays": {"16:00", "20:00"}, "weekends": {"08:00", "16:00"}}},
 					"USER_B": {Equipment: []string{"Screen"},
-						Hours: map[string][]string{"weekdays": {"08:00", "20:00"}}, Rules: []string{"Ask staff"}},
+						Hours: map[string][]string{"weekdays": {"08:00", "20:00"}}},
 				},
 			},
 			{Name: "Large meeting", Access: map[string]RoomAccessSeed{"USER_B": {}}},
@@ -50,6 +50,11 @@ func TestRoomImportIntegration(t *testing.T) {
 	if err := applyMigration(t, pool, buildingCodeMigration, "Up"); err != nil {
 		t.Fatal(err)
 	}
+	if err := applyMigration(t, pool, roomRuleRoleMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	execSQL(t, pool, `INSERT INTO room_rules (id, room_id, description, active)
+		VALUES (gen_random_uuid(), $1, 'Ask staff', false)`, migrationRoomID)
 	want := RoomImportResult{BuildingsAdded: 1, BuildingsReused: 1, RoomsAdded: 2, RoomsReused: 1, RoomsWithMetadataChanges: 2}
 	preview, err := ImportRooms(ctx, pool, catalog, true)
 	if err != nil || preview != want {
@@ -59,7 +64,7 @@ func TestRoomImportIntegration(t *testing.T) {
 	assertImportCount(t, pool, `SELECT count(*) FROM rooms`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE remark IS NOT NULL`, 0)
 	assertImportCount(t, pool, `SELECT count(*) FROM room_access`, 0)
-	assertImportCount(t, pool, `SELECT count(*) FROM room_rules`, 0)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_rules`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM room_opening_hours`, 1)
 	result, err := ImportRooms(ctx, pool, catalog, false)
 	if err != nil || result != preview {
@@ -76,8 +81,9 @@ func TestRoomImportIntegration(t *testing.T) {
 		AND role = 'USER_A' AND equipment = ARRAY['Projector']`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE room_id = '`+migrationRoomID+`'
 		AND role = 'USER_B' AND equipment = ARRAY['Screen']`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM room_rules WHERE room_id = '`+migrationRoomID+`'`, 2)
 	assertImportCount(t, pool, `SELECT count(*) FROM room_rules WHERE room_id = '`+migrationRoomID+`'
-		AND ((role IS NULL AND description = 'Return the key') OR (role = 'USER_B' AND description = 'Ask staff'))`, 2)
+		AND ((active AND description = 'Return the key') OR (NOT active AND description = 'Ask staff'))`, 2)
 	assertImportCount(t, pool, `SELECT count(*) FROM room_opening_hours WHERE room_id = '`+migrationRoomID+`' AND day_of_week = 1
 		AND ((role IS NULL AND open_time = '09:00') OR (role = 'USER_A' AND open_time = '16:00')
 		OR (role = 'USER_B' AND open_time = '08:00'))`, 3)
@@ -105,6 +111,9 @@ func TestRoomImportIntegration(t *testing.T) {
 		t.Fatalf("wanted ambiguity error, got %v", err)
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM buildings WHERE name = 'A new building'`, 0)
+	if err := applyMigration(t, pool, roomRuleRoleMigration, "Down"); err != nil {
+		t.Fatal(err)
+	}
 	if err := applyMigration(t, pool, buildingCodeMigration, "Down"); err != nil {
 		t.Fatal(err)
 	}

@@ -255,7 +255,6 @@ Table room_access {
 Table room_rules {
   id uuid [pk]
   room_id uuid [not null]
-  role user_role [note: 'NULL means a shared rule']
   description text [not null]
   active boolean [not null, default: true]
 }
@@ -339,7 +338,6 @@ Ref: parking_requests.parking_area_id > parking_areas.id
 
 Ref: room_access.room_id > rooms.id
 Ref: room_rules.room_id > rooms.id
-Ref: room_rules.(room_id, role) > room_access.(room_id, role)
 Ref: room_opening_hours.room_id > rooms.id
 Ref: room_opening_hours.(room_id, role) > room_access.(room_id, role)
 Ref: room_hour_overrides.room_id > rooms.id
