@@ -122,9 +122,12 @@ Table requests {
   request_type request_type [not null]
   status request_status
 
+  organization_type varchar
   project_id uuid
   project_code varchar
   project_name varchar
+  purpose text
+  attendee_count int [note: 'Request-wide headcount. Location occurrences can also hold their own counts.']
 
   contact_title varchar [not null]
   contact_first_name varchar [not null]
@@ -151,6 +154,8 @@ Table requests {
 
   checks {
     `(request_type = 'OTHER' AND status IS NULL) OR (request_type <> 'OTHER' AND status IS NOT NULL)` [name: 'requests_status_by_type_check']
+    `organization_type IN ('PROJECT', 'ESC69', 'CLUB')` [name: 'requests_organization_type_check']
+    `attendee_count >= 0` [name: 'requests_attendee_count_check']
   }
 
   Note: 'OTHER has NULL status. Creation code must explicitly set PENDING for all other request types; status has no database default.'
@@ -162,7 +167,6 @@ Table location_requests {
   request_id uuid [pk]
 
   booking_type booking_type [not null]
-  purpose text
 }
 
 Table location_request_occurrences {
@@ -217,8 +221,6 @@ Table parking_requests {
 
   entry_at timestamptz [not null]
   exit_at timestamptz [not null]
-
-  purpose text
 }
 
 // Traffic route change requests

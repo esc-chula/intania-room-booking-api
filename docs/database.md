@@ -52,6 +52,16 @@ Migration `00010` removes role assignments from room rules. It preserves every r
 
 Migration `00011` drops the unused `external_identities` table and any rows it contains. It does not use `CASCADE`: unexpected dependent objects cause the migration to fail without changes. Down recreates the original empty table, including its UUID primary key, required user foreign key, required provider fields, and unique `(provider, provider_user_id)` constraint; deleted rows are not recovered. Users, OAuth states, and authentication behavior are unchanged. Apply through `make migrate-up`, separately from API startup.
 
+## Shared request details (migration `00012`)
+
+All five request types can store `organization_type`, `purpose`, and a request-wide `attendee_count` on `requests`. The organization choices are `PROJECT` (โครงการ), `ESC69`, and `CLUB` (ชมรม). A supplied headcount must be nonnegative. All three columns accept NULL for legacy data. Location occurrences retain their own attendee counts.
+
+Up copies existing location and parking purposes into `requests.purpose` and removes both subtype purpose columns. It stops if a stored purpose belongs to a subtype that disagrees with the parent request type. The legacy location importer writes purpose to `requests` and leaves organization and headcount NULL. Apply `00012` before running the updated importer. Down restores location and parking purposes and stops if any organization, request-wide headcount, or purpose without a matching location or parking subtype would be lost.
+
+Future submission must allow `USER_A` to create location requests and `USER_B` to create all five request types. `OS` and `ADMIN` have separate management roles. User B submission requires organization, project name and code, purpose, and headcount. The submission service must verify that the supplied name and code match the same catalog entry, then store its `project_id` and the submitted name and code as snapshots.
+
+## PostgreSQL integration tests
+
 PostgreSQL integration tests use temporary schemas and opt in with `TEST_DATABASE_URL`:
 
 ```sh

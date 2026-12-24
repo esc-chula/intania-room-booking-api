@@ -187,7 +187,8 @@ func importRequester(ctx context.Context, tx pgx.Tx, studentID, email string, dr
 func insertLocation(ctx context.Context, tx pgx.Tx, r booking.LegacyLocation, userID, roomID string) error {
 	args := pgx.StrictNamedArgs{
 		"id": r.ID, "user_id": userID, "status": r.Status, "project_code": nullable(r.ProjectCode), "project_name": nullable(r.ProjectName),
-		"title": r.Title, "first_name": r.FirstName, "last_name": r.LastName, "student_id": r.StudentID, "year": r.Year,
+		"purpose": nullable(r.Purpose),
+		"title":   r.Title, "first_name": r.FirstName, "last_name": r.LastName, "student_id": r.StudentID, "year": r.Year,
 		"department": r.Department, "group_name": r.Group, "phone": r.Phone, "email": r.Email, "line_id": nullable(r.LineID),
 	}
 	var timestampColumn, timestampValue string
@@ -196,16 +197,16 @@ func insertLocation(ctx context.Context, tx pgx.Tx, r booking.LegacyLocation, us
 		args["submitted_at"] = *r.SubmittedAt
 	}
 	_, err := tx.Exec(ctx, `
-		INSERT INTO requests (id, requester_id, request_type, status, project_code, project_name,
+		INSERT INTO requests (id, requester_id, request_type, status, project_code, project_name, purpose,
 			contact_title, contact_first_name, contact_last_name, contact_student_id, contact_year,
 			contact_department, contact_group, contact_phone, contact_email, contact_line_id`+timestampColumn+`)
-		VALUES (@id::uuid, @user_id::uuid, 'LOCATION', @status::request_status, @project_code, @project_name,
+		VALUES (@id::uuid, @user_id::uuid, 'LOCATION', @status::request_status, @project_code, @project_name, @purpose,
 			@title, @first_name, @last_name, @student_id, @year, @department, @group_name, @phone, @email, @line_id`+timestampValue+`)`, args)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO location_requests (request_id, booking_type, purpose) VALUES ($1::uuid, $2::booking_type, $3)`,
-		r.ID, r.BookingType, nullable(r.Purpose))
+	_, err = tx.Exec(ctx, `INSERT INTO location_requests (request_id, booking_type) VALUES ($1::uuid, $2::booking_type)`,
+		r.ID, r.BookingType)
 	if err != nil {
 		return err
 	}

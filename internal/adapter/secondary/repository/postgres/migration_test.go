@@ -18,6 +18,7 @@ const roomRemarksMigration = "00008_move_access_remarks_to_rooms.sql"
 const buildingCodeMigration = "00009_drop_building_code.sql"
 const roomRuleRoleMigration = "00010_drop_room_rule_role.sql"
 const externalIdentitiesMigration = "00011_drop_external_identities.sql"
+const sharedRequestDetailsMigration = "00012_share_request_details.sql"
 
 const (
 	migrationUserID      = "11111111-1111-4111-8111-111111111111"
@@ -446,6 +447,91 @@ func TestExternalIdentitiesRemovalPreservesDependencies(t *testing.T) {
 func TestExternalIdentitiesAbsentFromLatestSchema(t *testing.T) {
 	pool := testPool(t)
 	wantSQLError(t, pool, "42P01", `SELECT * FROM external_identities`)
+}
+
+func TestSharedRequestDetailsUpgradeAndRollback(t *testing.T) {
+	pool := testPoolAtVersion(t, 11)
+	seedMigrationResources(t, pool)
+	const parkingID = "77777777-7777-4777-8777-777777777777"
+	const otherID = "88888888-8888-4888-8888-888888888888"
+	execSQL(t, pool, insertRequestSQL, migrationRequestID, migrationUserID, "LOCATION", "APPROVED")
+	execSQL(t, pool, insertRequestSQL, parkingID, migrationUserID, "PARKING", "PENDING")
+	execSQL(t, pool, insertRequestSQL, otherID, migrationUserID, "OTHER", nil)
+	execSQL(t, pool, `INSERT INTO location_requests (request_id, booking_type, purpose) VALUES
+		($1, 'ONE_DAY', 'Room purpose'), ($2, 'ONE_DAY', 'Mismatched purpose')`, migrationRequestID, otherID)
+	execSQL(t, pool, `INSERT INTO parking_areas (id, name) VALUES ($1, 'Parking area')`, migrationRoomID)
+	execSQL(t, pool, `INSERT INTO parking_requests (request_id, parking_area_id, license_plate, entry_at, exit_at, purpose)
+		VALUES ($1, $2, 'AA 1', now(), now() + interval '1 hour', 'Parking purpose')`, parkingID, migrationRoomID)
+	execSQL(t, pool, `INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at, attendee_count)
+		VALUES (gen_random_uuid(), $1, $2, now(), now() + interval '1 hour', 21)`, migrationRequestID, migrationRoomID)
+	before := schemaDefinition(t, pool)
+	if err := applyMigration(t, pool, sharedRequestDetailsMigration, "Up"); err == nil || !strings.Contains(err.Error(), "match its request type") {
+		t.Fatalf("expected upgrade to refuse mismatched purpose, got %v", err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM location_requests WHERE purpose = 'Mismatched purpose'`, 1)
+	execSQL(t, pool, `DELETE FROM location_requests WHERE request_id = $1`, otherID)
+	if err := applyMigration(t, pool, sharedRequestDetailsMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM requests WHERE organization_type IS NULL AND attendee_count IS NULL`, 3)
+	assertImportCount(t, pool, `SELECT count(*) FROM requests WHERE (request_type = 'LOCATION' AND purpose = 'Room purpose')
+		OR (request_type = 'PARKING' AND purpose = 'Parking purpose') OR (request_type = 'OTHER' AND purpose IS NULL)`, 3)
+	wantSQLError(t, pool, "42703", `SELECT purpose FROM location_requests`)
+	wantSQLError(t, pool, "42703", `SELECT purpose FROM parking_requests`)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences WHERE attendee_count = 21`, 1)
+
+	for _, guard := range []struct{ set, clear string }{
+		{`UPDATE requests SET organization_type = 'PROJECT' WHERE request_type = 'LOCATION'`, `UPDATE requests SET organization_type = NULL`},
+		{`UPDATE requests SET attendee_count = 0 WHERE request_type = 'LOCATION'`, `UPDATE requests SET attendee_count = NULL`},
+		{`UPDATE requests SET purpose = 'New purpose' WHERE request_type = 'OTHER'`, `UPDATE requests SET purpose = NULL WHERE request_type = 'OTHER'`},
+	} {
+		execSQL(t, pool, guard.set)
+		if err := applyMigration(t, pool, sharedRequestDetailsMigration, "Down"); err == nil || !strings.Contains(err.Error(), "would discard") {
+			t.Fatalf("expected rollback to protect %q, got %v", guard.set, err)
+		}
+		execSQL(t, pool, guard.clear)
+	}
+
+	execSQL(t, pool, `UPDATE requests SET purpose = 'Updated parking purpose' WHERE request_type = 'PARKING'`)
+	if err := applyMigration(t, pool, sharedRequestDetailsMigration, "Down"); err != nil {
+		t.Fatal(err)
+	}
+	if schemaDefinition(t, pool) != before {
+		t.Fatal("rollback did not restore the original schema")
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM location_requests WHERE purpose = 'Room purpose'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM parking_requests WHERE purpose = 'Updated parking purpose'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences WHERE attendee_count = 21`, 1)
+}
+
+func TestSharedRequestDetailsAllTypes(t *testing.T) {
+	pool := testPool(t)
+	seedMigrationResources(t, pool)
+	for _, tc := range []struct {
+		requestType, organizationType string
+		status                        any
+		attendeeCount                 int
+	}{
+		{"LOCATION", "PROJECT", "PENDING", 30},
+		{"EQUIPMENT", "ESC69", "PENDING", 0},
+		{"PARKING", "CLUB", "PENDING", 1},
+		{"ROUTE_CHANGE", "ESC69", "PENDING", 8},
+		{"OTHER", "CLUB", nil, 3},
+	} {
+		t.Run(tc.requestType, func(t *testing.T) {
+			execSQL(t, pool, insertRequestSQL, migrationRequestID, migrationUserID, tc.requestType, tc.status)
+			execSQL(t, pool, `UPDATE requests SET organization_type = $1, purpose = 'Activity', attendee_count = $2`, tc.organizationType, tc.attendeeCount)
+			var org, purpose string
+			var count int
+			err := pool.QueryRow(context.Background(), `SELECT organization_type, purpose, attendee_count FROM requests`).Scan(&org, &purpose, &count)
+			if err != nil || org != tc.organizationType || purpose != "Activity" || count != tc.attendeeCount {
+				t.Fatalf("shared details = %q, %q, %d (%v)", org, purpose, count, err)
+			}
+			wantSQLError(t, pool, "23514", `UPDATE requests SET organization_type = 'UNKNOWN'`)
+			wantSQLError(t, pool, "23514", `UPDATE requests SET attendee_count = -1`)
+			execSQL(t, pool, `DELETE FROM requests`)
+		})
+	}
 }
 
 func TestUserTimestampWritesInNonUTCTimezone(t *testing.T) {

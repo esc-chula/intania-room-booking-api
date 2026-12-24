@@ -125,9 +125,13 @@ The room import fills `rooms.capacity` when `rooms.json` provides a value.
 
 Migration `00011` drops `external_identities` and any stored rows without `CASCADE`; unexpected dependencies cause migration failure. Down restores only the original empty table and constraints, not deleted rows. Users, OAuth states, and authentication behavior are unchanged.
 
+Migration `00012` adds shared organization type, purpose, and request-wide headcount to `requests`. It moves existing location and parking purposes to the shared table and keeps occurrence-level headcounts. Apply it before running the updated location importer. Down guards against loss of shared details that the old schema cannot store.
+
 ## Booking, Availability & Audit Requirements
 
 A shared `request` has a `request_type` of `LOCATION`, `EQUIPMENT`, `PARKING`, `ROUTE_CHANGE`, or `OTHER`, with a corresponding one-to-one subtype. `requests.status` is the single status for the entire request: `PENDING`, `APPROVED`, or `CANCELLED`. `OTHER` must have NULL status; creation code must explicitly set `PENDING` for other types because status has no database default. A `location_request` contains multiple `location_request_occurrences`. Each occurrence has its own room, `start_at`, `end_at`, attendee count, remark, and requested equipment; do not flatten the model into one shared room or time slot. Occurrences do not have independent statuses. Subtype selection and initial-status behavior belong in future domain use cases; the current schema adds no subtype-matching triggers.
+
+Future submission use cases allow `USER_A` to submit location requests and `USER_B` to submit all five types. For `USER_B`, require an organization choice (`PROJECT`, `ESC69`, or `CLUB`), project name and code, purpose, and a request-wide attendee count. The name and code must match the same catalog entry. Save its `project_id` and the submitted name and code on the request. OS and ADMIN retain their management roles.
 
 Occurrences belonging to pending requests may overlap. Conflict becomes authoritative at approval: if an occurrence on another approved request overlaps the same room/time, return HTTP 409. OS must cancel the approved request before replacing it. Keep this policy in the booking service and repository so it can change without scattering rules across handlers.
 

@@ -212,10 +212,12 @@ func TestLocationImportIntegration(t *testing.T) {
 	assertImportCount(t, pool, `SELECT count(*) FROM requests r JOIN users u ON u.id = r.requester_id
 		WHERE u.student_id = '6800000121' AND r.status = 'APPROVED' AND r.request_type = 'LOCATION'
 		AND r.contact_email = 'contact@example.com' AND r.project_code = 'P1' AND r.project_name = 'Project A'
+		AND r.purpose = 'Practice' AND r.organization_type IS NULL AND r.attendee_count IS NULL
 		AND r.submitted_at = '2026-11-02 01:00:00+00'`, 1)
-	assertImportCount(t, pool, `SELECT count(*) FROM requests r WHERE r.status = 'APPROVED' AND r.contact_email = '' AND r.submitted_at = r.created_at`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM requests r WHERE r.status = 'APPROVED' AND r.contact_email = ''
+		AND r.purpose IS NULL AND r.submitted_at = r.created_at`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences o JOIN location_requests l ON l.request_id = o.location_request_id
-		WHERE l.booking_type = 'CONTINUOUS_DAYS' AND l.purpose = 'Practice' AND o.remark = 'Open doors'
+		WHERE l.booking_type = 'CONTINUOUS_DAYS' AND o.remark = 'Open doors'
 		AND o.requested_equipment = ARRAY['Screen'] AND o.attendee_count IS NULL`, 2)
 	assertImportCount(t, pool, `SELECT count(*) FROM requests WHERE status = 'APPROVED'`, 2)
 
