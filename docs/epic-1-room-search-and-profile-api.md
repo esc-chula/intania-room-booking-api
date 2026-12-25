@@ -14,7 +14,7 @@ Find rooms that match the booking form filters, show whether each room can be se
 | `building_id` | Optional building UUID. Omit for all buildings. |
 | `min_capacity` | Optional positive integer. Match rooms with at least this capacity. Rooms without a known capacity are excluded when this filter is applied. |
 | `equipment` | Optional repeatable filter, such as `equipment=Projector&equipment=Microphone`. A room must have every requested item. Match whole labels after trimming whitespace and ignoring case. |
-| `q`, `location_type` | Optional case-insensitive name or code search, and optional exact location type from the catalog. |
+| `q` | Optional case-insensitive name or code search. |
 
 This example searches for a room for 30 people with a projector.
 
@@ -38,7 +38,6 @@ Return the matching visible rooms in building and room order. Include booked and
         "id": "94f29018-28d8-48a3-96d7-b2a4961cfcec",
         "name": "ENG 3"
       },
-      "location_type": "classroom",
       "capacity": 40,
       "equipment": ["Projector", "Microphone"],
       "description": "Air-conditioned classroom",
@@ -67,7 +66,7 @@ Return the matching visible rooms in building and room order. Include booked and
 }
 ```
 
-`code`, `location_type`, `capacity`, and `description` may be `null`. `building` contains its UUID and name. `equipment`, `rules`, and `intervals` are arrays, including when empty. Read requestable equipment from the catalog role's `room_access` entry. A NULL list becomes an empty array. Include each distinct active rule description for the room. The catalog stores optional floor and remark metadata. Room photos are still outside this handoff.
+`code`, `capacity`, and `description` may be `null`. `building` contains its UUID and name. `equipment`, `rules`, and `intervals` are arrays, including when empty. Read requestable equipment from the catalog role's `room_access` entry. A NULL list becomes an empty array. Include each distinct active rule description for the room. The catalog stores optional floor and remark metadata. Room photos are still outside this handoff.
 
 ### Availability and room visibility
 
@@ -115,6 +114,6 @@ Return the signed-in user's current role and profile fields so the booking form 
 
 ## Implementation and acceptance
 
-- Use the existing Chi router and auth middleware. Mount both read paths with the existing unavailable-auth fallback when auth is disabled. Read search data from PostgreSQL with parameterized queries and put availability rules in the room domain service. Catalog eligibility is seeded by the room import. Migration `00012` adds the location type column. Its values still need approval and can be imported through `rooms.json`. Update the runtime grants for the catalog and booking reads before rollout. See the [router](../internal/adapter/primary/http/router.go) and [database notes](database.md).
+- Use the existing Chi router and auth middleware. Mount both read paths with the existing unavailable-auth fallback when auth is disabled. Read search data from PostgreSQL with parameterized queries and put availability rules in the room domain service. Catalog eligibility is seeded by the room import. Update the runtime grants for the catalog and booking reads before rollout. See the [router](../internal/adapter/primary/http/router.go) and [database notes](database.md).
 - Verify filters, role visibility, one-day time parsing, the 14-day boundary, date overrides and closures, approved and pending overlaps, and adjacent intervals. Verify sparse profiles preserve the existing JSON shape and that both endpoints reject unauthenticated requests.
 - Update Swaggo for both endpoints, regenerate the checked-in docs with `make swagger`, and run `make check` before review.

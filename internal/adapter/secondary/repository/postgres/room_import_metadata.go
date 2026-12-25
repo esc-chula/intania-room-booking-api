@@ -39,17 +39,6 @@ func importRoomMetadata(ctx context.Context, tx pgx.Tx, roomID *string, room Roo
 			return false, err
 		}
 	}
-	if room.LocationType != nil {
-		locationType := strings.TrimSpace(*room.LocationType)
-		if locationType == "" {
-			return false, fmt.Errorf("empty location type")
-		}
-		if err := apply("room location type", `
-			SELECT NOT EXISTS (SELECT 1 FROM rooms WHERE id = $1::uuid AND location_type = $2)`, `
-			UPDATE rooms SET location_type = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1::uuid`, locationType); err != nil {
-			return false, err
-		}
-	}
 	if room.Floor != nil || room.Remark != nil {
 		if err := apply("room details", `
 			SELECT NOT EXISTS (SELECT 1 FROM rooms WHERE id = $1::uuid

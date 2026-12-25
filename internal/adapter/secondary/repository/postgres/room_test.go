@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -25,12 +24,12 @@ func seedRooms(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	execSQL(t, pool, `
 		INSERT INTO buildings (id, name) VALUES ('`+buildingThree+`', 'ENG 3'), ('`+buildingHundred+`', 'ENG 100');
-		INSERT INTO rooms (id, building_id, code, name, capacity, description, location_type, active) VALUES
-			('`+room305+`', '`+buildingThree+`', 'E3-305', 'Room 305', 40, 'Classroom', 'classroom', true),
-			('`+room306+`', '`+buildingThree+`', NULL, '306', NULL, NULL, NULL, true),
-			('`+roomHall+`', '`+buildingHundred+`', NULL, 'Hall 100%', 30, NULL, 'hall', true),
-			('00000000-0000-0000-0000-000000000901', '`+buildingThree+`', NULL, 'Inactive', 40, NULL, NULL, false),
-			('00000000-0000-0000-0000-000000000902', '`+buildingThree+`', NULL, 'No access', 40, NULL, NULL, true);
+		INSERT INTO rooms (id, building_id, code, name, capacity, description, active) VALUES
+			('`+room305+`', '`+buildingThree+`', 'E3-305', 'Room 305', 40, 'Classroom', true),
+			('`+room306+`', '`+buildingThree+`', NULL, '306', NULL, NULL, true),
+			('`+roomHall+`', '`+buildingHundred+`', NULL, 'Hall 100%', 30, NULL, true),
+			('00000000-0000-0000-0000-000000000901', '`+buildingThree+`', NULL, 'Inactive', 40, NULL, false),
+			('00000000-0000-0000-0000-000000000902', '`+buildingThree+`', NULL, 'No access', 40, NULL, true);
 		INSERT INTO room_access (room_id, role, equipment) VALUES
 			('`+room305+`', 'USER_A', ARRAY['Projector']),
 			('`+room305+`', 'USER_B', ARRAY[' Projector ', 'Microphone', NULL]),
@@ -64,8 +63,6 @@ func TestListCatalog(t *testing.T) {
 		{"search code", user.RoleUserB, room.Filter{Search: "e3-3"}, []string{room305}},
 		{"search name", user.RoleUserB, room.Filter{Search: "HALL"}, []string{roomHall}},
 		{"search treats wildcards as text", user.RoleUserB, room.Filter{Search: "%"}, []string{roomHall}},
-		{"location type", user.RoleUserB, room.Filter{LocationType: "hall"}, []string{roomHall}},
-		{"location type is exact", user.RoleUserB, room.Filter{LocationType: "Hall"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			items, err := repo.ListCatalog(context.Background(), tc.role, tc.filter)
@@ -86,10 +83,10 @@ func TestListCatalog(t *testing.T) {
 		t.Fatalf("rooms: %+v %v", items, err)
 	}
 	sparse, full := items[0], items[1]
-	if sparse.Code != nil || sparse.Capacity != nil || sparse.Description != nil || sparse.LocationType != nil || sparse.Equipment == nil || len(sparse.Equipment) != 0 || sparse.Rules == nil || len(sparse.Rules) != 0 {
+	if sparse.Code != nil || sparse.Capacity != nil || sparse.Description != nil || sparse.Equipment == nil || len(sparse.Equipment) != 0 || sparse.Rules == nil || len(sparse.Rules) != 0 {
 		t.Fatalf("sparse room: %+v", sparse)
 	}
-	if *full.Code != "E3-305" || *full.Capacity != 40 || *full.Description != "Classroom" || *full.LocationType != "classroom" || full.Building != (room.Building{ID: buildingThree, Name: "ENG 3"}) ||
+	if *full.Code != "E3-305" || *full.Capacity != 40 || *full.Description != "Classroom" || full.Building != (room.Building{ID: buildingThree, Name: "ENG 3"}) ||
 		!reflect.DeepEqual(full.Equipment, []string{" Projector ", "Microphone"}) || !reflect.DeepEqual(full.Rules, []string{"Ask staff", "Return the key"}) {
 		t.Fatalf("full room: %+v", full)
 	}
@@ -155,8 +152,8 @@ func TestListIntervals(t *testing.T) {
 func TestRoomSearchWithImportedCatalog(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	capacity, locationType := int32(40), "classroom"
-	catalog := map[string][]RoomSeed{"ENG 3": {{Name: "305", Capacity: &capacity, LocationType: &locationType, Access: map[string]RoomAccessSeed{"USER_A": {}}}}}
+	capacity := int32(40)
+	catalog := map[string][]RoomSeed{"ENG 3": {{Name: "305", Capacity: &capacity, Access: map[string]RoomAccessSeed{"USER_A": {}}}}}
 	if preview, err := ImportRooms(ctx, pool, catalog, true); err != nil || preview.RoomsWithMetadataChanges != 1 {
 		t.Fatalf("preview: %+v %v", preview, err)
 	}
@@ -165,23 +162,14 @@ func TestRoomSearchWithImportedCatalog(t *testing.T) {
 			t.Fatalf("import: %+v %v", result, err)
 		}
 	}
-	result, err := room.New(NewRooms(pool)).Search(ctx, user.RoleUserA, room.Query{Filter: room.Filter{MinCapacity: 40, LocationType: "classroom"}})
-	if err != nil || len(result.Items) != 1 || result.Items[0].Name != "305" {
+	result, err := room.New(NewRooms(pool)).Search(ctx, user.RoleUserA, room.Query{Filter: room.Filter{MinCapacity: 40}})
+	if err != nil || len(result.Items) != 1 || result.Items[0].Name != "305" ||
+		result.Items[0].Capacity == nil || *result.Items[0].Capacity != int(capacity) {
 		t.Fatalf("search: %+v %v", result, err)
 	}
-	if err := applyMigration(t, pool, "00012_add_room_location_type.sql", "Down"); err == nil || !strings.Contains(err.Error(), "requires empty room location types") {
-		t.Fatalf("wanted rollback guard, got %v", err)
-	}
-	execSQL(t, pool, `UPDATE rooms SET location_type = NULL`)
-	for _, direction := range []string{"Down", "Up"} {
-		if err := applyMigration(t, pool, "00012_add_room_location_type.sql", direction); err != nil {
-			t.Fatalf("%s: %v", direction, err)
-		}
-	}
-	zero, blank := int32(0), " "
-	for _, seed := range []RoomSeed{{Name: "305", Capacity: &zero}, {Name: "305", LocationType: &blank}} {
-		if _, err := ImportRooms(ctx, pool, map[string][]RoomSeed{"ENG 3": {seed}}, false); err == nil {
-			t.Fatalf("invalid seed accepted: %+v", seed)
-		}
+	zero := int32(0)
+	invalidCatalog := map[string][]RoomSeed{"ENG 3": {{Name: "305", Capacity: &zero}}}
+	if _, err := ImportRooms(ctx, pool, invalidCatalog, false); err == nil {
+		t.Fatal("zero capacity accepted")
 	}
 }

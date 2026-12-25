@@ -58,8 +58,8 @@ func search(service *stubRooms, rawQuery, token string) *httptest.ResponseRecord
 
 func TestSearchParsesFilters(t *testing.T) {
 	service := &stubRooms{result: domainroom.Result{EarliestBookingDate: "2027-01-15", Items: []domainroom.Room{{ID: "room", Name: "305", Equipment: []string{}, Rules: []string{}}}}}
-	w := search(service, "start_at=2027-01-15T18:00:00%2B07:00&end_at=2027-01-15T20:00:00%2B07:00&building_id=94F29018-28d8-48a3-96d7-b2a4961cfcec&min_capacity=30&equipment=Projector&equipment=%20Microphone%20&q=305&location_type=classroom", "valid")
-	const body = `{"earliest_booking_date":"2027-01-15","items":[{"id":"room","code":null,"name":"305","building":{"id":"","name":""},"location_type":null,"capacity":null,"equipment":[],"description":null,"rules":[],"availability":null}]}` + "\n"
+	w := search(service, "start_at=2027-01-15T18:00:00%2B07:00&end_at=2027-01-15T20:00:00%2B07:00&building_id=94F29018-28d8-48a3-96d7-b2a4961cfcec&min_capacity=30&equipment=Projector&equipment=%20Microphone%20&q=305", "valid")
+	const body = `{"earliest_booking_date":"2027-01-15","items":[{"id":"room","code":null,"name":"305","building":{"id":"","name":""},"capacity":null,"equipment":[],"description":null,"rules":[],"availability":null}]}` + "\n"
 	if w.Code != http.StatusOK || w.Body.String() != body || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("response: %d %v %s", w.Code, w.Header(), w.Body.String())
 	}
@@ -67,7 +67,7 @@ func TestSearchParsesFilters(t *testing.T) {
 	if service.role != user.RoleUserB || service.query.Range == nil || !service.query.Range.Start.Equal(start) || !service.query.Range.End.Equal(start.Add(2*time.Hour)) {
 		t.Fatalf("role=%s range=%+v", service.role, service.query.Range)
 	}
-	want := domainroom.Filter{BuildingID: "94f29018-28d8-48a3-96d7-b2a4961cfcec", MinCapacity: 30, Equipment: []string{"Projector", "Microphone"}, Search: "305", LocationType: "classroom"}
+	want := domainroom.Filter{BuildingID: "94f29018-28d8-48a3-96d7-b2a4961cfcec", MinCapacity: 30, Equipment: []string{"Projector", "Microphone"}, Search: "305"}
 	if !reflect.DeepEqual(service.query.Filter, want) {
 		t.Fatalf("filter = %+v, want %+v", service.query.Filter, want)
 	}
@@ -88,7 +88,7 @@ func TestSearchRejectsInvalidFilters(t *testing.T) {
 		"start_at=&end_at=",
 		"building_id=ENG3", "building_id=",
 		"min_capacity=0", "min_capacity=-1", "min_capacity=many", "min_capacity=2147483648", "min_capacity=30&min_capacity=40",
-		"equipment=", "equipment=Projector&equipment=%20", "location_type=",
+		"equipment=", "equipment=Projector&equipment=%20",
 		"q=%00", "q=%ff", "q=%zz",
 	} {
 		service := &stubRooms{}

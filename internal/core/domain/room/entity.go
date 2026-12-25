@@ -23,11 +23,10 @@ type Query struct {
 }
 
 type Filter struct {
-	BuildingID   string
-	MinCapacity  int
-	Equipment    []string
-	Search       string
-	LocationType string
+	BuildingID  string
+	MinCapacity int
+	Equipment   []string
+	Search      string
 }
 
 type TimeRange struct {
@@ -44,7 +43,6 @@ type Room struct {
 	Code         *string       `json:"code"`
 	Name         string        `json:"name"`
 	Building     Building      `json:"building"`
-	LocationType *string       `json:"location_type"`
 	Capacity     *int          `json:"capacity"`
 	Equipment    []string      `json:"equipment"`
 	Description  *string       `json:"description"`

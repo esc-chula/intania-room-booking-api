@@ -36,7 +36,7 @@ func New(service domainroom.Service, logger *slog.Logger) *Handler {
 
 // Search returns the rooms that the current user may request.
 // @Summary Search rooms
-// @Description Returns every matching room in the caller's catalog, including booked and unavailable rooms. USER_A and USER_B see their own catalogs; OS and ADMIN preview the USER_B catalog. Send start_at and end_at together to get availability; without them availability is null. Status is AVAILABLE, BOOKED, or UNAVAILABLE. Pending requests appear in intervals but do not block a room. code, location_type, capacity, description, opens_at, closes_at, and reason may be null.
+// @Description Returns every matching room in the caller's catalog, including booked and unavailable rooms. USER_A and USER_B see their own catalogs; OS and ADMIN preview the USER_B catalog. Send start_at and end_at together to get availability; without them availability is null. Status is AVAILABLE, BOOKED, or UNAVAILABLE. Pending requests appear in intervals but do not block a room. code, capacity, description, opens_at, closes_at, and reason may be null.
 // @Tags rooms
 // @Produce json
 // @Security CookieAuth
@@ -46,7 +46,6 @@ func New(service domainroom.Service, logger *slog.Logger) *Handler {
 // @Param min_capacity query int false "Minimum capacity; excludes rooms without a known capacity"
 // @Param equipment query []string false "Required equipment label; repeat for more items" collectionFormat(multi)
 // @Param q query string false "Case-insensitive search in room name or code"
-// @Param location_type query string false "Exact location type"
 // @Success 200 {object} domainroom.Result
 // @Failure 400 {object} errorResponse
 // @Failure 401 {object} errorResponse
@@ -84,7 +83,7 @@ func parseQuery(raw string) (domainroom.Query, error) {
 	if err != nil {
 		return query, errInvalidQuery
 	}
-	for _, name := range []string{"start_at", "end_at", "building_id", "min_capacity", "equipment", "q", "location_type"} {
+	for _, name := range []string{"start_at", "end_at", "building_id", "min_capacity", "equipment", "q"} {
 		for i, value := range values[name] {
 			value = strings.TrimSpace(value)
 			// PostgreSQL text cannot hold NUL or invalid UTF-8. A blank q matches every room.
@@ -121,7 +120,6 @@ func parseQuery(raw string) (domainroom.Query, error) {
 	}
 	query.Equipment = values["equipment"]
 	query.Search = values.Get("q")
-	query.LocationType = values.Get("location_type")
 	return query, nil
 }
 

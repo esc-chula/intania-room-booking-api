@@ -52,10 +52,6 @@ Migration `00010` removes role assignments from room rules. It preserves every r
 
 Migration `00011` drops the unused `external_identities` table and any rows it contains. It does not use `CASCADE`: unexpected dependent objects cause the migration to fail without changes. Down recreates the original empty table, including its UUID primary key, required user foreign key, required provider fields, and unique `(provider, provider_user_id)` constraint; deleted rows are not recovered. Users, OAuth states, and authentication behavior are unchanged. Apply through `make migrate-up`, separately from API startup.
 
-## Room location type (migration `00012`)
-
-Migration `00012` adds the nullable `rooms.location_type`. Existing rooms keep NULL until approved values are imported through `location_type` in `rooms.json`. Down refuses to run while any room has a location type.
-
 PostgreSQL integration tests use temporary schemas and opt in with `TEST_DATABASE_URL`:
 
 ```sh

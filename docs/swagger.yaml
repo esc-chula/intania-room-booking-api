@@ -70,8 +70,6 @@ definitions:
         type: array
       id:
         type: string
-      location_type:
-        type: string
       name:
         type: string
       rules:
@@ -419,8 +417,8 @@ paths:
         and ADMIN preview the USER_B catalog. Send start_at and end_at together to
         get availability; without them availability is null. Status is AVAILABLE,
         BOOKED, or UNAVAILABLE. Pending requests appear in intervals but do not block
-        a room. code, location_type, capacity, description, opens_at, closes_at, and
-        reason may be null.
+        a room. code, capacity, description, opens_at, closes_at, and reason may be
+        null.
       parameters:
       - description: RFC 3339 start time; requires end_at and the same Bangkok date
         in: query
@@ -448,10 +446,6 @@ paths:
       - description: Case-insensitive search in room name or code
         in: query
         name: q
-        type: string
-      - description: Exact location type
-        in: query
-        name: location_type
         type: string
       produces:
       - application/json

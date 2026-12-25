@@ -19,13 +19,12 @@ type RoomImportResult struct {
 }
 
 type RoomSeed struct {
-	Name         string                    `json:"name"`
-	Floor        *int32                    `json:"floor"`
-	Capacity     *int32                    `json:"capacity"`
-	LocationType *string                   `json:"location_type"`
-	Remark       *string                   `json:"remark"`
-	Rules        []string                  `json:"rules"`
-	Access       map[string]RoomAccessSeed `json:"access"`
+	Name     string                    `json:"name"`
+	Floor    *int32                    `json:"floor"`
+	Capacity *int32                    `json:"capacity"`
+	Remark   *string                   `json:"remark"`
+	Rules    []string                  `json:"rules"`
+	Access   map[string]RoomAccessSeed `json:"access"`
 }
 
 type RoomAccessSeed struct {

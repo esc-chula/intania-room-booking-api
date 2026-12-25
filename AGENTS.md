@@ -121,7 +121,7 @@ Important multi-step writes must be atomic. Creating a request and its room rese
 
 Migration `00006` adds optional room remarks and floors, requester eligibility in `room_access`, and role-specific regular opening hours and rules. Migration `00007` makes `room_access` the only source of requestable room equipment. Migration `00008` consolidates catalog remarks in `rooms.remark`. Migration `00010` makes rules apply to the whole room. Only USER_A and USER_B receive requester access entries. OS and ADMIN manage bookings separately. Date overrides apply to the whole room.
 
-Migration `00012` adds nullable `rooms.location_type`; the room import fills it and `capacity` when `rooms.json` provides them.
+The room import fills `rooms.capacity` when `rooms.json` provides a value.
 
 Migration `00011` drops `external_identities` and any stored rows without `CASCADE`; unexpected dependencies cause migration failure. Down restores only the original empty table and constraints, not deleted rows. Users, OAuth states, and authentication behavior are unchanged.
 
