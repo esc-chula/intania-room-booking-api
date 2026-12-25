@@ -8,6 +8,7 @@ import (
 	"github.com/MadManJJ/room-reservation-api/internal/adapter/primary/http/auth"
 	"github.com/MadManJJ/room-reservation-api/internal/adapter/primary/http/health"
 	requestmiddleware "github.com/MadManJJ/room-reservation-api/internal/adapter/primary/http/middleware"
+	"github.com/MadManJJ/room-reservation-api/internal/adapter/primary/http/room"
 	"github.com/MadManJJ/room-reservation-api/internal/adapter/primary/http/sheetbooking"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -18,6 +19,7 @@ type RouterConfig struct {
 	Auth              *auth.Handler
 	GoogleAuth        *auth.GoogleHandler
 	Health            *health.Handler
+	Rooms             *room.Handler
 	SheetBookings     *sheetbooking.Handler
 	Logger            *slog.Logger
 	AppEnv            string
@@ -44,8 +46,9 @@ func NewRouter(config RouterConfig) http.Handler {
 		authenticate = config.Auth.Authenticate
 		r.Post("/api/v1/auth/logout", config.Auth.Logout)
 	}
-	// Without auth, the fallback middleware answers 503 before Me is reached.
+	// Without auth, the fallback middleware answers 503 before these handlers are reached.
 	r.With(authenticate).Get("/api/v1/auth/me", config.Auth.Me)
+	r.With(authenticate).Get("/api/v1/rooms", config.Rooms.Search)
 	if config.SheetBookings != nil {
 		limitSheets := requestmiddleware.SheetRateLimit(func(ctx context.Context) (string, bool) {
 			u, ok := auth.CurrentUser(ctx)

@@ -67,7 +67,7 @@ Return the matching visible rooms in building and room order. Include booked and
 }
 ```
 
-`code`, `capacity`, and `description` may be `null`. `building` contains its UUID and name. `equipment`, `rules`, and `intervals` are arrays, including when empty. Read requestable equipment from the catalog role's `room_access` entry. A NULL list becomes an empty array. Include each distinct active rule description for the room. The catalog stores optional floor and remark metadata. Room photos are still outside this handoff.
+`code`, `location_type`, `capacity`, and `description` may be `null`. `building` contains its UUID and name. `equipment`, `rules`, and `intervals` are arrays, including when empty. Read requestable equipment from the catalog role's `room_access` entry. A NULL list becomes an empty array. Include each distinct active rule description for the room. The catalog stores optional floor and remark metadata. Room photos are still outside this handoff.
 
 ### Availability and room visibility
 
@@ -115,6 +115,6 @@ Return the signed-in user's current role and profile fields so the booking form 
 
 ## Implementation and acceptance
 
-- Use the existing Chi router and auth middleware. Mount both read paths with the existing unavailable-auth fallback when auth is disabled. Read search data from PostgreSQL with parameterized queries and put availability rules in the room domain service. Catalog eligibility is seeded by the room import. Location type still needs approved values and a Goose migration. Update the runtime grants for the catalog and booking reads before rollout. See the [router](../internal/adapter/primary/http/router.go) and [database notes](database.md).
+- Use the existing Chi router and auth middleware. Mount both read paths with the existing unavailable-auth fallback when auth is disabled. Read search data from PostgreSQL with parameterized queries and put availability rules in the room domain service. Catalog eligibility is seeded by the room import. Migration `00012` adds the location type column. Its values still need approval and can be imported through `rooms.json`. Update the runtime grants for the catalog and booking reads before rollout. See the [router](../internal/adapter/primary/http/router.go) and [database notes](database.md).
 - Verify filters, role visibility, one-day time parsing, the 14-day boundary, date overrides and closures, approved and pending overlaps, and adjacent intervals. Verify sparse profiles preserve the existing JSON shape and that both endpoints reject unauthenticated requests.
 - Update Swaggo for both endpoints, regenerate the checked-in docs with `make swagger`, and run `make check` before review.

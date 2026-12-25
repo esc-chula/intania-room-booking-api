@@ -68,17 +68,22 @@ In Cloud SQL, set the `postgres` user's password, then create `room_app` with a 
 
 ## 3. Migrate, bootstrap, and grant runtime access
 
-Migration `00005` requires empty `booking_requests`, `booking_occurrences`, and `room_rules`; it aborts rather than discarding existing rows or inventing required contact fields. It preserves users, resources, audit logs, and OAuth states, treating existing timezone-free timestamps as UTC. Duplicate opening hours for the same room/day must be resolved before applying the new unique constraint. See [the database migration notes](../docs/database.md) before running it. The new domain tables are schema-only, so the API runtime grants below remain sufficient.
+Migration `00005` requires empty `booking_requests`, `booking_occurrences`, and `room_rules`; it aborts rather than discarding existing rows or inventing required contact fields. It preserves users, resources, audit logs, and OAuth states, treating existing timezone-free timestamps as UTC. Duplicate opening hours for the same room/day must be resolved before applying the new unique constraint. See [the database migration notes](../docs/database.md) before running it. Room search reads some of the new domain tables, so apply the runtime grants below.
 
 Run **migrate-up**, then **bootstrap-admin** and **bootstrap-os**, approving each `database-production` job. They connect as the postgres administrator using a temporary proxy. Admin bootstrap creates or promotes every listed administrator; an empty OS list adds nobody. The workflows use the current `main` commit and are serialized with releases and infrastructure changes. Run **migrate-up** again before releasing API code that uses a newer migration, including the temporary OAuth state table.
 
-In Cloud SQL Studio, connect as `postgres` to `room_booking` and grant the API's login role access through its `room_app_runtime` membership. Run this after all pending migrations and before enabling Cloud Run. The API currently uses only `users` and `oauth_states`; the bootstrap workflows use the separate `postgres` administrator connection:
+In Cloud SQL Studio, connect as `postgres` to `room_booking` and grant the API's login role access through its `room_app_runtime` membership. Run this after all pending migrations and before enabling Cloud Run. The API uses `users`, `oauth_states`, the room catalog, and booking times and statuses. It cannot read the contact details in `requests`; the bootstrap workflows use the separate `postgres` administrator connection:
 
 ```sql
 GRANT CONNECT ON DATABASE room_booking TO room_app_runtime;
 GRANT USAGE ON SCHEMA public TO room_app_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.users TO room_app_runtime;
 GRANT SELECT, INSERT, DELETE ON TABLE public.oauth_states TO room_app_runtime;
+GRANT SELECT ON TABLE public.buildings, public.rooms, public.room_access, public.room_rules,
+    public.room_opening_hours, public.room_hour_overrides TO room_app_runtime;
+GRANT SELECT (id, status) ON TABLE public.requests TO room_app_runtime;
+GRANT SELECT (id, location_request_id, room_id, start_at, end_at)
+    ON TABLE public.location_request_occurrences TO room_app_runtime;
 ```
 
 Check that `pg_has_role('room_app', 'room_app_runtime', 'USAGE')` is true, then verify the effective table privileges with `has_table_privilege`. If a future API feature uses another table, grant only the operations it needs as part of that migration. These grants deliberately include no default access to future tables or sequences. Cloud SQL Auth Proxy connection instructions, if using `psql` instead of Studio: https://docs.cloud.google.com/sql/docs/postgres/connect-auth-proxy

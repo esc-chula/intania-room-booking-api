@@ -3,7 +3,7 @@ GOOSE_VERSION := v3.24.3
 TOOLS_DIR := $(CURDIR)/.bin
 SWAG := $(TOOLS_DIR)/swag
 GOOSE := $(TOOLS_DIR)/goose
-SWAG_ARGS := -g main.go -d ./cmd/api,./internal/adapter/primary/http,./internal/core/domain/auth,./internal/core/domain/user,./internal/core/domain/sheetbooking --parseInternal
+SWAG_ARGS := -g main.go -d ./cmd/api,./internal/adapter/primary/http,./internal/core/domain/auth,./internal/core/domain/user,./internal/core/domain/room,./internal/core/domain/sheetbooking --parseInternal
 
 .PHONY: db-up db-down migrate-up migrate-down bootstrap-admin bootstrap-os import-rooms import-location-requests import-projects run fmt fmt-check vet test build tools swagger swagger-check check
 
