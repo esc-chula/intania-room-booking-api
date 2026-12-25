@@ -27,7 +27,8 @@ func (r *Rooms) ListCatalog(ctx context.Context, role string, filter room.Filter
 		WHERE r.active
 			AND (@building_id::text = '' OR r.building_id = NULLIF(@building_id::text, '')::uuid)
 			AND (@min_capacity::int = 0 OR r.capacity >= @min_capacity::int)
-			AND strpos(lower(r.name), lower(@search::text)) > 0
+			AND (strpos(lower(r.name), lower(@search::text)) > 0
+				OR strpos(lower(b.name), lower(@search::text)) > 0)
 			AND NOT EXISTS (
 				SELECT 1 FROM unnest(@equipment::text[]) AS wanted(label)
 				WHERE NOT EXISTS (

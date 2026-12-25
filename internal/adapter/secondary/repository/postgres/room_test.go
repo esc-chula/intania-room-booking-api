@@ -62,6 +62,12 @@ func TestListCatalog(t *testing.T) {
 		{"equipment matches whole labels", user.RoleUserB, room.Filter{Equipment: []string{"Project"}}, nil},
 		{"search room number in name", user.RoleUserB, room.Filter{Search: "305"}, []string{room305}},
 		{"search name ignoring case", user.RoleUserB, room.Filter{Search: "HALL"}, []string{roomHall}},
+		{"search building ignoring case", user.RoleUserB, room.Filter{Search: "eng 3"}, []string{room306, room305}},
+		{"building search respects role", user.RoleUserA, room.Filter{Search: "eng 100"}, nil},
+		{"building search respects building filter", user.RoleUserB, room.Filter{Search: "eng 3", BuildingID: buildingHundred}, nil},
+		{"building search respects capacity", user.RoleUserB, room.Filter{Search: "eng 3", MinCapacity: 30}, []string{room305}},
+		{"building search respects equipment", user.RoleUserB, room.Filter{Search: "eng 3", Equipment: []string{"microphone"}}, []string{room305}},
+		{"search full phrase within one name", user.RoleUserB, room.Filter{Search: "ENG 3 Room 305"}, nil},
 		{"search treats wildcards as text", user.RoleUserB, room.Filter{Search: "%"}, []string{roomHall}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

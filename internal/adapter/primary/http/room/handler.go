@@ -45,7 +45,7 @@ func New(service domainroom.Service, logger *slog.Logger) *Handler {
 // @Param building_id query string false "Building UUID"
 // @Param min_capacity query int false "Minimum capacity; excludes rooms without a known capacity"
 // @Param equipment query []string false "Required equipment label; repeat for more items" collectionFormat(multi)
-// @Param q query string false "Case-insensitive search in room name"
+// @Param q query string false "Case-insensitive substring search in room or building name"
 // @Success 200 {object} domainroom.Result
 // @Failure 400 {object} errorResponse
 // @Failure 401 {object} errorResponse

@@ -127,7 +127,7 @@ Migration `00011` drops `external_identities` and any stored rows without `CASCA
 
 Migration `00012` adds shared organization type, purpose, and request-wide headcount. Migration `00013` moves purpose to the location and parking subtypes and adds a general location remark and an extended-hours selection with a required remark when selected. Migration `00014` adds rules for open-ended weekly location requests. Apply `00014` before running the location importer. These migrations guard against rollback data loss.
 
-Migration `00015` removes `rooms.code` after checking for stored values. Room search matches room names. Deploy that API change before applying the migration. Project codes remain the catalog key.
+Migration `00015` removes `rooms.code` after checking for stored values. Room search matches room or building names. Deploy that API change before applying the migration. Project codes remain the catalog key.
 
 ## Booking, Availability & Audit Requirements
 

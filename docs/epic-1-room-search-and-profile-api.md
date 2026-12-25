@@ -14,7 +14,7 @@ Find rooms that match the booking form filters, show whether each room can be se
 | `building_id` | Optional building UUID. Omit for all buildings. |
 | `min_capacity` | Optional positive integer. Match rooms with at least this capacity. Rooms without a known capacity are excluded when this filter is applied. |
 | `equipment` | Optional repeatable filter, such as `equipment=Projector&equipment=Microphone`. A room must have every requested item. Match whole labels after trimming whitespace and ignoring case. |
-| `q` | Optional case-insensitive room name search. |
+| `q` | Optional case-insensitive substring search in the room name or building name. The complete search term must occur within one name. |
 
 This example searches for a room for 30 people with a projector.
 

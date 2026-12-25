@@ -358,7 +358,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Case-insensitive search in room name",
+                        "description": "Case-insensitive substring search in room or building name",
                         "name": "q",
                         "in": "query"
                     }

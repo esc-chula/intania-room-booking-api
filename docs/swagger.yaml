@@ -440,7 +440,7 @@ paths:
           type: string
         name: equipment
         type: array
-      - description: Case-insensitive search in room name
+      - description: Case-insensitive substring search in room or building name
         in: query
         name: q
         type: string
