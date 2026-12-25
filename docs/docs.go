@@ -276,7 +276,7 @@ const docTemplate = `{
         },
         "/api/v1/auth/me": {
             "get": {
-                "description": "Validates the JWT and loads the current active user from PostgreSQL; role changes apply immediately.",
+                "description": "Validates the JWT and loads the current active user from PostgreSQL; role changes apply immediately. Blank first_name, last_name, title, and phone are omitted.",
                 "produces": [
                     "application/json"
                 ],
@@ -613,7 +613,13 @@ const docTemplate = `{
                 "last_name": {
                     "type": "string"
                 },
+                "phone": {
+                    "type": "string"
+                },
                 "role": {
+                    "type": "string"
+                },
+                "title": {
                     "type": "string"
                 }
             }

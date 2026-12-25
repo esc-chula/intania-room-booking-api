@@ -30,7 +30,7 @@ func New(service domainauth.Service, logger *slog.Logger, secure bool, sameSite 
 
 // Me returns the authenticated user's current public profile.
 // @Summary Get current user
-// @Description Validates the JWT and loads the current active user from PostgreSQL; role changes apply immediately.
+// @Description Validates the JWT and loads the current active user from PostgreSQL; role changes apply immediately. Blank first_name, last_name, title, and phone are omitted.
 // @Tags auth
 // @Produce json
 // @Success 200 {object} user.User
