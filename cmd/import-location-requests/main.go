@@ -39,7 +39,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	tab, err := googlesheets.ReadLocationTab(ctx, cfg.SpreadsheetID, cfg.SheetRange, cfg.GoogleAllowedSuffix)
+	tab, err := googlesheets.ReadLocationTab(ctx, cfg.SpreadsheetID, cfg.SheetRange, cfg.GoogleAllowedSuffix, now)
 	if err != nil {
 		return err
 	}
@@ -70,10 +70,10 @@ func run(ctx context.Context) error {
 	if cfg.ImportDryRun {
 		mode = "Location request import preview"
 	}
-	fmt.Printf("%s: %d requests, %d occurrences, %d new users, %d already imported, %d timeline rows ignored, %d rows skipped, %d approved overlaps\n",
-		mode, result.RequestsAdded, result.OccurrencesAdded, result.UsersAdded, result.AlreadyImported, tab.Timeline, len(result.Skipped), len(result.Overlaps))
+	fmt.Printf("%s: %d requests, %d occurrences, %d open-ended weekly rules, %d new users, %d already imported, %d timeline rows ignored, %d rows skipped, %d approved overlaps\n",
+		mode, result.RequestsAdded, result.OccurrencesAdded, result.WeeklyRulesAdded, result.UsersAdded, result.AlreadyImported, tab.Timeline, len(result.Skipped), len(result.Overlaps))
 	if fromToday {
-		fmt.Printf("Rows skipped before today's start date: %d\n", dateSkipped)
+		fmt.Printf("Rows skipped because they ended before today: %d\n", dateSkipped)
 	}
 	return nil
 }
@@ -83,7 +83,7 @@ func filterFromToday(tab *booking.LegacyLocationTab, now time.Time) int {
 	rows := tab.Rows[:0]
 	skipped := 0
 	for _, row := range tab.Rows {
-		if !row.StartDate.IsZero() && row.StartDate.Before(today) {
+		if !row.EndDate.IsZero() && row.EndDate.Before(today) {
 			skipped++
 			continue
 		}

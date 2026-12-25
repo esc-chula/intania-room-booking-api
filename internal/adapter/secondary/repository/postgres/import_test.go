@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -247,6 +248,89 @@ func TestLocationImportIntegration(t *testing.T) {
 	assertImportCount(t, pool, `SELECT count(*) FROM requests`, 5)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_requests`, 5)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences`, 6)
+}
+
+func TestOpenEndedWeeklyLocationImportIntegration(t *testing.T) {
+	ctx := context.Background()
+	pool := testPoolAtVersion(t, 13)
+	const migrationName = "00014_add_location_request_weekly_rules.sql"
+	if err := applyMigration(t, pool, migrationName, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ImportRooms(ctx, pool, map[string][]RoomSeed{"ENG 100": {{Name: "Large meeting"}}}, false); err != nil {
+		t.Fatal(err)
+	}
+	zone, err := time.LoadLocation("Asia/Bangkok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 11, 2, 0, 0, 0, 0, zone)
+	row := func(number int, kind string) booking.LegacyLocationRow {
+		return booking.LegacyLocationRow{Number: number, Request: booking.LegacyLocation{
+			ID: uuid.NewString(), Room: "ENG 100/Large Meeting Room", Status: "APPROVED", StudentID: "6800000121",
+			BookingType: kind, Year: 2,
+		}}
+	}
+	weekly := row(2, "WEEKLY")
+	weekly.Request.WeeklyRule = &booking.LegacyWeeklyRule{StartDate: start, Weekdays: []int16{1}, StartTime: 8 * time.Hour, EndTime: 10 * time.Hour}
+	weekly.Request.OccurrenceRemark, weekly.Request.Equipment = "Side entrance", []string{"Screen"}
+	laterWeekly := row(3, "WEEKLY")
+	laterWeekly.Request.WeeklyRule = &booking.LegacyWeeklyRule{StartDate: start.AddDate(0, 0, 7), Weekdays: []int16{1}, StartTime: 9 * time.Hour, EndTime: 11 * time.Hour}
+	dated := row(4, "ONE_DAY")
+	dated.Request.Slots = []booking.LegacySlot{{Start: start.Add(9 * time.Hour), End: start.Add(10 * time.Hour)}}
+	const domain = "student.chula.ac.th"
+	batch := booking.LegacyLocationTab{Rows: []booking.LegacyLocationRow{dated, weekly, laterWeekly}}
+	preview, err := ImportLocations(ctx, pool, batch, domain, true)
+	if err != nil || preview.RequestsAdded != 3 || preview.WeeklyRulesAdded != 2 || preview.OccurrencesAdded != 1 || len(preview.Overlaps) != 2 ||
+		preview.Overlaps[0] != (LocationImportNote{2, "approved room/time overlap with Sheet row 4"}) ||
+		preview.Overlaps[1] != (LocationImportNote{3, "approved room/time overlap with Sheet row 2"}) {
+		t.Fatalf("weekly import preview = %+v, %v", preview, err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM requests`, 0)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_weekly_rules`, 0)
+	result, err := ImportLocations(ctx, pool, batch, domain, false)
+	if err != nil || !reflect.DeepEqual(result, preview) {
+		t.Fatalf("weekly import = %+v, %v; want preview %+v", result, err, preview)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_weekly_rules w JOIN location_requests l ON l.request_id = w.location_request_id
+		WHERE l.booking_type = 'WEEKLY' AND w.start_date = DATE '2026-11-02' AND w.weekdays = ARRAY[1]::smallint[]
+		AND w.start_time = TIME '08:00' AND w.end_time = TIME '10:00' AND w.remark = 'Side entrance'
+		AND w.requested_equipment = ARRAY['Screen']`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences`, 1)
+	if err := applyMigration(t, pool, migrationName, "Down"); err == nil {
+		t.Fatal("rollback should guard stored weekly rules")
+	}
+
+	// A rerun keeps the original effective date and checks new slots against stored rules.
+	weekly.Request.WeeklyRule.StartDate = start.AddDate(0, 0, 20)
+	farFuture := row(5, "ONE_DAY")
+	futureStart := start.AddDate(0, 0, 70).Add(9 * time.Hour)
+	farFuture.Request.Slots = []booking.LegacySlot{{Start: futureStart, End: futureStart.Add(time.Hour)}}
+	between := row(6, "ONE_DAY")
+	between.Request.Slots = []booking.LegacySlot{{Start: start.AddDate(0, 0, -7).Add(9 * time.Hour), End: start.AddDate(0, 0, -7).Add(10 * time.Hour)}}
+	result, err = ImportLocations(ctx, pool, booking.LegacyLocationTab{Rows: []booking.LegacyLocationRow{weekly, farFuture, between}}, domain, false)
+	if err != nil || result.AlreadyImported != 1 || result.WeeklyRulesAdded != 0 || result.OccurrencesAdded != 2 || len(result.Overlaps) != 2 ||
+		result.Overlaps[0].Row != 5 || result.Overlaps[1].Row != 5 {
+		t.Fatalf("weekly rerun = %+v, %v", result, err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_weekly_rules WHERE start_date = DATE '2026-11-02'`, 1)
+
+	execSQL(t, pool, `UPDATE requests SET status = 'CANCELLED' WHERE id IN (SELECT location_request_id FROM location_request_weekly_rules)`)
+	afterCancellation := row(7, "ONE_DAY")
+	next := futureStart.AddDate(0, 0, 7)
+	afterCancellation.Request.Slots = []booking.LegacySlot{{Start: next, End: next.Add(time.Hour)}}
+	result, err = ImportLocations(ctx, pool, booking.LegacyLocationTab{Rows: []booking.LegacyLocationRow{afterCancellation}}, domain, true)
+	if err != nil || len(result.Overlaps) != 0 || result.OccurrencesAdded != 1 {
+		t.Fatalf("post-cancellation preview = %+v, %v", result, err)
+	}
+
+	bad := row(8, "WEEKLY")
+	bad.Request.WeeklyRule = &booking.LegacyWeeklyRule{StartDate: start, Weekdays: []int16{8}, StartTime: 8 * time.Hour, EndTime: 10 * time.Hour}
+	if _, err := ImportLocations(ctx, pool, booking.LegacyLocationTab{Rows: []booking.LegacyLocationRow{bad}}, domain, false); err == nil {
+		t.Fatal("an invalid weekday should abort the import")
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM location_requests`, 5)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_weekly_rules`, 2)
 }
 
 func assertImportCount(t *testing.T, pool *pgxpool.Pool, query string, want int) {

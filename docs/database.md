@@ -64,7 +64,13 @@ Migration `00013` moves `requests.purpose` to `location_requests.purpose` and `p
 
 Down restores `requests.purpose` and copies values back from the two subtypes. It stops if a rollback would discard a location remark, extended-hours selection, or purpose on a mismatched subtype.
 
-Apply `00013` before running the updated legacy location importer. New imports store column T as location purpose, AC as the general location remark, and AD as the occurrence remark. Previously imported rows keep their combined notes on the occurrences. The importer leaves organization, request-wide headcount, and the extended-hours remark NULL and uses the default extended-hours selection.
+New imports store column T as location purpose, AC as the general location remark, and AD as the occurrence remark. Previously imported rows keep their combined notes on the occurrences. The importer leaves organization, request-wide headcount, and the extended-hours remark NULL and uses the default extended-hours selection.
+
+## Open-ended weekly location requests (migration `00014`)
+
+Apply `00014` before running the location importer. An open-ended weekly request stores one row in `location_request_weekly_rules` with the room, effective Bangkok start date, weekdays from Sunday (0) to Saturday (6), local start and end times, remark from column AD, and requested equipment. The request carries the status. Approved rules take part in import overlap reporting, and cancelled rules release their future reservations. Dated requests continue to store concrete occurrences.
+
+The migration creates the rule table without rewriting existing requests. Down requires an empty rule table to avoid discarding schedules.
 
 Future submission must allow `USER_A` to create location requests and `USER_B` to create all five request types. `OS` and `ADMIN` have separate management roles. User B submission requires organization, project name and code, and headcount. Location and parking submissions also require their subtype purpose. The submission service must verify that the supplied name and code match the same catalog entry, then store its `project_id` and the submitted name and code as snapshots.
 

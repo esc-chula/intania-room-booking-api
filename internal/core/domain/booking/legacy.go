@@ -9,10 +9,10 @@ type LegacyLocationTab struct {
 }
 
 type LegacyLocationRow struct {
-	Number    int
-	Request   LegacyLocation
-	Problem   string
-	StartDate time.Time
+	Number  int
+	Request LegacyLocation
+	Problem string
+	EndDate time.Time
 }
 
 type LegacyLocation struct {
@@ -25,8 +25,16 @@ type LegacyLocation struct {
 	Equipment                               []string
 	SubmittedAt                             *time.Time
 	Slots                                   []LegacySlot
+	WeeklyRule                              *LegacyWeeklyRule
 }
 
 type LegacySlot struct {
 	Start, End time.Time
+}
+
+// LegacyWeeklyRule represents a weekly schedule with no end date, in Bangkok time.
+type LegacyWeeklyRule struct {
+	StartDate          time.Time
+	Weekdays           []int16       // Sunday is 0, Saturday is 6.
+	StartTime, EndTime time.Duration // Time since midnight.
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/mail"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,7 +59,7 @@ func parseLocationSource(spreadsheetID, sheetRange string) (locationSource, erro
 }
 
 // ReadLocationTab reads a fresh, formatted snapshot with the same ADC and scope as the API reader.
-func ReadLocationTab(ctx context.Context, spreadsheetID, sheetRange, studentSuffix string) (booking.LegacyLocationTab, error) {
+func ReadLocationTab(ctx context.Context, spreadsheetID, sheetRange, studentSuffix string, runAt time.Time) (booking.LegacyLocationTab, error) {
 	source, err := parseLocationSource(spreadsheetID, sheetRange)
 	if err != nil {
 		return booking.LegacyLocationTab{}, err
@@ -67,10 +68,10 @@ func ReadLocationTab(ctx context.Context, spreadsheetID, sheetRange, studentSuff
 	if err != nil {
 		return booking.LegacyLocationTab{}, errors.New("cannot initialize read-only Sheets client; check Application Default Credentials")
 	}
-	return readLocationTab(ctx, service, source, studentSuffix)
+	return readLocationTab(ctx, service, source, studentSuffix, runAt)
 }
 
-func readLocationTab(ctx context.Context, service *sheets.Service, source locationSource, studentSuffix string) (booking.LegacyLocationTab, error) {
+func readLocationTab(ctx context.Context, service *sheets.Service, source locationSource, studentSuffix string, runAt time.Time) (booking.LegacyLocationTab, error) {
 	book, err := service.Spreadsheets.Get(source.spreadsheetID).Fields("sheets(properties(sheetId,title))").Context(ctx).Do()
 	if err != nil {
 		return booking.LegacyLocationTab{}, errors.New("cannot read spreadsheet tabs; check GOOGLE_SPREADSHEET_ID, the Sheets API, and credentials")
@@ -89,7 +90,7 @@ func readLocationTab(ctx context.Context, service *sheets.Service, source locati
 		if err != nil {
 			return booking.LegacyLocationTab{}, errors.New("cannot read location tab values; check the source and credentials")
 		}
-		return parseLocationRows(source.spreadsheetID, tab.SheetId, studentSuffix, values.Values)
+		return parseLocationRows(source.spreadsheetID, tab.SheetId, studentSuffix, values.Values, runAt)
 	}
 	return booking.LegacyLocationTab{}, errors.New("the tab in GOOGLE_SHEET_RANGE was not found in the spreadsheet")
 }
@@ -103,7 +104,7 @@ var locationHeaders = map[int]string{
 	30: "สถานะเอกสาร", 34: "Timestamp", 35: "ตอบกลับที่ mail",
 }
 
-func parseLocationRows(spreadsheetID string, gid int64, studentSuffix string, rows [][]any) (booking.LegacyLocationTab, error) {
+func parseLocationRows(spreadsheetID string, gid int64, studentSuffix string, rows [][]any, runAt time.Time) (booking.LegacyLocationTab, error) {
 	header := -1
 	for i, row := range rows {
 		if strings.TrimSpace(cell(row, 0)) != locationHeaders[0] {
@@ -124,6 +125,7 @@ func parseLocationRows(spreadsheetID string, gid int64, studentSuffix string, ro
 	if err != nil {
 		return booking.LegacyLocationTab{}, errors.New("Asia/Bangkok time zone data is unavailable")
 	}
+	runDate := legacyCalendarDate(runAt.In(zone))
 	result := booking.LegacyLocationTab{}
 	seen := make(map[string]int)
 	for i, row := range rows[header+1:] {
@@ -137,7 +139,7 @@ func parseLocationRows(spreadsheetID string, gid int64, studentSuffix string, ro
 			continue
 		}
 		entry := booking.LegacyLocationRow{Number: header + i + 2}
-		entry.StartDate, _ = parseLegacyTime(legacyText(cell(row, 15)), zone, "2/1/2006", "2006-01-02")
+		entry.EndDate, _ = parseLegacyTime(strings.TrimSpace(cell(row, 16)), zone, "2/1/2006", "2006-01-02")
 		key := strings.TrimLeft(number, "0")
 		if key == "" || !digits.MatchString(number) {
 			entry.Problem = "missing or invalid request number (A)"
@@ -148,7 +150,7 @@ func parseLocationRows(spreadsheetID string, gid int64, studentSuffix string, ro
 				result.Rows[earlier].Problem = entry.Problem
 			} else {
 				seen[key] = len(result.Rows)
-				entry.Problem = parseLocationRow(&entry.Request, row, status, studentSuffix, zone)
+				entry.Problem = parseLocationRow(&entry.Request, row, status, studentSuffix, entry.EndDate, runDate)
 			}
 		}
 		result.Rows = append(result.Rows, entry)
@@ -182,7 +184,7 @@ func legacyText(value string) string {
 	}
 }
 
-func parseLocationRow(r *booking.LegacyLocation, row []any, rawStatus, studentSuffix string, zone *time.Location) string {
+func parseLocationRow(r *booking.LegacyLocation, row []any, rawStatus, studentSuffix string, endDate, runDate time.Time) string {
 	value := func(col int) string { return legacyText(cell(row, col)) }
 	r.StudentID = value(7)
 	if !digits.MatchString(r.StudentID) || !strings.HasSuffix(r.StudentID, studentSuffix) {
@@ -205,7 +207,7 @@ func parseLocationRow(r *booking.LegacyLocation, row []any, rawStatus, studentSu
 		}
 	}
 	if raw := strings.TrimSpace(cell(row, 34)); raw != "" {
-		submitted, err := parseLegacyTime(raw, zone, "2/1/2006, 15:04:05", "2/1/2006 15:04:05", "2006-01-02 15:04:05", time.RFC3339)
+		submitted, err := parseLegacyTime(raw, runDate.Location(), "2/1/2006, 15:04:05", "2/1/2006 15:04:05", "2006-01-02 15:04:05", time.RFC3339)
 		if err != nil {
 			return "invalid submission timestamp (AI)"
 		}
@@ -216,7 +218,7 @@ func parseLocationRow(r *booking.LegacyLocation, row []any, rawStatus, studentSu
 		return "room must be specified in the room column (N)"
 	}
 	remark, details := value(28), value(29)
-	if problem := parseSlots(r, value(14), value(15), value(16), value(17), value(18), remark, details, zone); problem != "" {
+	if problem := parseSlots(r, row, remark, details, endDate, runDate); problem != "" {
 		return problem
 	}
 	r.Status = strings.ToUpper(status(rawStatus))
@@ -242,21 +244,36 @@ func parseLegacyTime(raw string, zone *time.Location, layouts ...string) (time.T
 	return time.Time{}, errors.New("invalid date or time")
 }
 
-func parseSlots(r *booking.LegacyLocation, pattern, startDate, endDate, startTime, endTime, remark, details string, zone *time.Location) string {
+func legacyCalendarDate(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+}
+
+func parseSlots(r *booking.LegacyLocation, row []any, remark, details string, end, runDate time.Time) string {
 	if scheduleInNotes.MatchString(remark) || scheduleInNotes.MatchString(details) {
 		return "notes may override the room or schedule (AC/AD)"
 	}
-	start, startErr := parseLegacyTime(startDate, zone, "2/1/2006", "2006-01-02")
-	end, endErr := parseLegacyTime(endDate, zone, "2/1/2006", "2006-01-02")
-	if startErr != nil || endErr != nil || end.Before(start) {
+	pattern := legacyText(cell(row, 14))
+	weekly := strings.Contains(pattern, "/ Weekly (") && strings.HasSuffix(pattern, ")")
+	startDate, endDate := strings.TrimSpace(cell(row, 15)), strings.TrimSpace(cell(row, 16))
+	start, startErr := parseLegacyTime(startDate, runDate.Location(), "2/1/2006", "2006-01-02")
+	if weekly && startDate == "" {
+		start, startErr = runDate, nil
+		if r.SubmittedAt != nil {
+			start = legacyCalendarDate(r.SubmittedAt.In(runDate.Location()))
+		}
+	}
+	openEnded := weekly && endDate == ""
+	if startErr != nil || (!openEnded && (end.IsZero() || end.Before(start))) {
 		return "missing, invalid, or reversed reservation dates (P/Q)"
 	}
-	from, fromErr := time.Parse("15:04", startTime)
-	to, toErr := time.Parse("15:04", endTime)
+	from, fromErr := time.Parse("15:04", legacyText(cell(row, 17)))
+	to, toErr := time.Parse("15:04", legacyText(cell(row, 18)))
 	if fromErr != nil || toErr != nil || !to.After(from) {
 		return "missing, invalid, or reversed reservation times (R/S)"
 	}
-	var days map[time.Weekday]bool
+	fromTime := time.Duration(from.Hour())*time.Hour + time.Duration(from.Minute())*time.Minute
+	toTime := time.Duration(to.Hour())*time.Hour + time.Duration(to.Minute())*time.Minute
+	var days []int16
 	switch {
 	case strings.HasSuffix(pattern, "/ Single Day"):
 		if !start.Equal(end) {
@@ -265,15 +282,16 @@ func parseSlots(r *booking.LegacyLocation, pattern, startDate, endDate, startTim
 		r.BookingType = "ONE_DAY"
 	case strings.HasSuffix(pattern, "/ Multi Day"):
 		r.BookingType = "CONTINUOUS_DAYS"
-	case strings.Contains(pattern, "/ Weekly (") && strings.HasSuffix(pattern, ")"):
+	case weekly:
 		_, weekdayList, _ := strings.Cut(pattern, "/ Weekly (")
-		days = make(map[time.Weekday]bool)
 		for name := range strings.SplitSeq(strings.TrimSuffix(weekdayList, ")"), ",") {
 			weekday, ok := legacyWeekdays[strings.TrimSpace(name)]
 			if !ok {
 				return "invalid weekly booking weekdays (O)"
 			}
-			days[weekday] = true
+			if day := int16(weekday); !slices.Contains(days, day) {
+				days = append(days, day)
+			}
 		}
 		r.BookingType = "WEEKLY"
 	case strings.HasSuffix(pattern, "/ Other Patterns"):
@@ -284,13 +302,17 @@ func parseSlots(r *booking.LegacyLocation, pattern, startDate, endDate, startTim
 	default:
 		return "missing or unrecognized booking pattern (O)"
 	}
+	if openEnded {
+		r.WeeklyRule = &booking.LegacyWeeklyRule{StartDate: start, Weekdays: days, StartTime: fromTime, EndTime: toTime}
+		return ""
+	}
 	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
-		if days != nil && !days[day.Weekday()] {
+		if days != nil && !slices.Contains(days, int16(day.Weekday())) {
 			continue
 		}
 		r.Slots = append(r.Slots, booking.LegacySlot{
-			Start: day.Add(time.Duration(from.Hour())*time.Hour + time.Duration(from.Minute())*time.Minute),
-			End:   day.Add(time.Duration(to.Hour())*time.Hour + time.Duration(to.Minute())*time.Minute),
+			Start: day.Add(fromTime),
+			End:   day.Add(toTime),
 		})
 	}
 	if len(r.Slots) == 0 {

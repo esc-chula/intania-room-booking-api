@@ -197,6 +197,27 @@ Table location_request_occurrences {
   }
 }
 
+Table location_request_weekly_rules {
+  location_request_id uuid [pk]
+  room_id uuid [not null]
+  start_date date [not null, note: 'First eligible calendar date in Asia/Bangkok.']
+  weekdays smallint[] [not null, note: 'Sunday is 0, Saturday is 6.']
+  start_time time [not null]
+  end_time time [not null]
+  remark text
+  requested_equipment text[] [not null, default: `'{}'`]
+
+  indexes {
+    room_id
+  }
+
+  checks {
+    `isfinite(start_date)` [name: 'location_request_weekly_rules_date_check']
+    `CASE WHEN array_ndims(weekdays) = 1 THEN cardinality(weekdays) BETWEEN 1 AND 7 AND weekdays <@ ARRAY[0, 1, 2, 3, 4, 5, 6]::smallint[] AND array_position(weekdays, NULL::smallint) IS NULL ELSE false END` [name: 'location_request_weekly_rules_weekdays_check']
+    `start_time < end_time` [name: 'location_request_weekly_rules_times_check']
+  }
+}
+
 // Equipment requests
 
 Table equipment_requests {
@@ -334,6 +355,8 @@ Ref: requests.id - other_requests.request_id
 
 Ref: location_request_occurrences.location_request_id > location_requests.request_id
 Ref: location_request_occurrences.room_id > rooms.id
+Ref: location_request_weekly_rules.location_request_id - location_requests.request_id
+Ref: location_request_weekly_rules.room_id > rooms.id
 
 // Equipment
 

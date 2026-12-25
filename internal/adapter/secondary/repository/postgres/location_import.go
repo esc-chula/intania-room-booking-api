@@ -11,11 +11,13 @@ import (
 
 	"github.com/MadManJJ/room-reservation-api/internal/core/domain/booking"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type LocationImportResult struct {
 	RequestsAdded, OccurrencesAdded, UsersAdded, AlreadyImported int
+	WeeklyRulesAdded                                             int
 	Skipped, Overlaps                                            []LocationImportNote
 }
 
@@ -26,6 +28,11 @@ type LocationImportNote struct {
 
 type approvedSlot struct {
 	booking.LegacySlot
+	requestRef string
+}
+
+type approvedWeeklyRule struct {
+	booking.LegacyWeeklyRule
 	requestRef string
 }
 
@@ -46,7 +53,7 @@ func ImportLocations(ctx context.Context, pool *pgxpool.Pool, tab booking.Legacy
 	defer tx.Rollback(ctx)
 	if !dryRun {
 		// Serialize actual imports and keep the approved-room overlap report consistent with writes.
-		if _, err := tx.Exec(ctx, `LOCK TABLE requests, location_request_occurrences IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		if _, err := tx.Exec(ctx, `LOCK TABLE requests, location_request_occurrences, location_request_weekly_rules IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 			return LocationImportResult{}, errors.New("cannot lock request tables; check applied migrations")
 		}
 	}
@@ -67,6 +74,10 @@ func ImportLocations(ctx context.Context, pool *pgxpool.Pool, tab booking.Legacy
 	approved, err := approvedRoomSlots(ctx, tx)
 	if err != nil {
 		return LocationImportResult{}, errors.New("cannot read approved room reservations")
+	}
+	approvedWeekly, err := approvedRoomWeeklyRules(ctx, tx)
+	if err != nil {
+		return LocationImportResult{}, errors.New("cannot read approved weekly room schedules; check applied migrations")
 	}
 	result := LocationImportResult{}
 	users := make(map[string]string)
@@ -112,20 +123,27 @@ func ImportLocations(ctx context.Context, pool *pgxpool.Pool, tab booking.Legacy
 		}
 		if !dryRun {
 			if err := insertLocation(ctx, tx, r, userID, roomID); err != nil {
-				return LocationImportResult{}, fmt.Errorf("cannot insert request and occurrences for Sheet row %d; transaction rolled back", entry.Number)
+				return LocationImportResult{}, fmt.Errorf("cannot insert request and schedule for Sheet row %d; transaction rolled back", entry.Number)
 			}
 		}
 		if r.Status == "APPROVED" {
-			conflicts := overlappingRequests(r.Slots, approved[roomID])
+			conflicts := overlappingRequests(r, approved[roomID], approvedWeekly[roomID])
 			for _, ref := range conflicts {
 				result.Overlaps = append(result.Overlaps, LocationImportNote{entry.Number, "approved room/time overlap with " + ref})
 			}
+			ref := "Sheet row " + strconv.Itoa(entry.Number)
 			for _, slot := range r.Slots {
-				approved[roomID] = append(approved[roomID], approvedSlot{slot, "Sheet row " + strconv.Itoa(entry.Number)})
+				approved[roomID] = append(approved[roomID], approvedSlot{slot, ref})
+			}
+			if r.WeeklyRule != nil {
+				approvedWeekly[roomID] = append(approvedWeekly[roomID], approvedWeeklyRule{*r.WeeklyRule, ref})
 			}
 		}
 		result.RequestsAdded++
 		result.OccurrencesAdded += len(r.Slots)
+		if r.WeeklyRule != nil {
+			result.WeeklyRulesAdded++
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return LocationImportResult{}, errors.New("cannot commit location import transaction")
@@ -211,14 +229,24 @@ func insertLocation(ctx context.Context, tx pgx.Tx, r booking.LegacyLocation, us
 	if err != nil {
 		return err
 	}
+	equipment := r.Equipment
+	if equipment == nil {
+		equipment = []string{}
+	}
+	if rule := r.WeeklyRule; rule != nil {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO location_request_weekly_rules
+				(location_request_id, room_id, start_date, weekdays, start_time, end_time, remark, requested_equipment)
+			VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8)`,
+			r.ID, roomID, rule.StartDate, rule.Weekdays,
+			pgtype.Time{Microseconds: rule.StartTime.Microseconds(), Valid: true},
+			pgtype.Time{Microseconds: rule.EndTime.Microseconds(), Valid: true}, nullable(r.OccurrenceRemark), equipment)
+		return err
+	}
 	starts, ends := make([]time.Time, 0, len(r.Slots)), make([]time.Time, 0, len(r.Slots))
 	for _, slot := range r.Slots {
 		starts = append(starts, slot.Start)
 		ends = append(ends, slot.End)
-	}
-	equipment := r.Equipment
-	if equipment == nil {
-		equipment = []string{}
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at, remark, requested_equipment)
@@ -249,15 +277,92 @@ func approvedRoomSlots(ctx context.Context, tx pgx.Tx) (map[string][]approvedSlo
 	return result, rows.Err()
 }
 
-func overlappingRequests(slots []booking.LegacySlot, approved []approvedSlot) []string {
+func approvedRoomWeeklyRules(ctx context.Context, tx pgx.Tx) (map[string][]approvedWeeklyRule, error) {
+	zone, err := time.LoadLocation("Asia/Bangkok")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT w.room_id::text, w.location_request_id::text, w.start_date, w.weekdays, w.start_time, w.end_time
+		FROM location_request_weekly_rules w JOIN requests r ON r.id = w.location_request_id
+		WHERE r.status = 'APPROVED'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make(map[string][]approvedWeeklyRule)
+	for rows.Next() {
+		var roomID, requestID string
+		var date time.Time
+		var from, to pgtype.Time
+		var rule booking.LegacyWeeklyRule
+		if err := rows.Scan(&roomID, &requestID, &date, &rule.Weekdays, &from, &to); err != nil {
+			return nil, err
+		}
+		rule.StartDate = time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, zone)
+		rule.StartTime = time.Duration(from.Microseconds) * time.Microsecond
+		rule.EndTime = time.Duration(to.Microseconds) * time.Microsecond
+		result[roomID] = append(result[roomID], approvedWeeklyRule{rule, "database request " + requestID})
+	}
+	return result, rows.Err()
+}
+
+func overlappingRequests(r booking.LegacyLocation, approved []approvedSlot, weekly []approvedWeeklyRule) []string {
 	// ponytail: scan approved slots within one room for this one-off import. Use an interval index if a room's history grows large.
 	refs := make(map[string]bool)
-	for _, slot := range slots {
+	for _, slot := range r.Slots {
 		for _, previous := range approved {
 			if slot.Start.Before(previous.End) && previous.Start.Before(slot.End) {
 				refs[previous.requestRef] = true
 			}
 		}
+		for _, previous := range weekly {
+			if weeklyOverlapsSlot(previous.LegacyWeeklyRule, slot) {
+				refs[previous.requestRef] = true
+			}
+		}
+	}
+	if rule := r.WeeklyRule; rule != nil {
+		for _, previous := range approved {
+			if weeklyOverlapsSlot(*rule, previous.LegacySlot) {
+				refs[previous.requestRef] = true
+			}
+		}
+		for _, previous := range weekly {
+			if weeklyRulesOverlap(*rule, previous.LegacyWeeklyRule) {
+				refs[previous.requestRef] = true
+			}
+		}
 	}
 	return slices.Sorted(maps.Keys(refs))
+}
+
+func weeklyOverlapsSlot(rule booking.LegacyWeeklyRule, slot booking.LegacySlot) bool {
+	start := slot.Start.In(rule.StartDate.Location())
+	day := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, start.Location())
+	if day.Before(rule.StartDate) {
+		day = rule.StartDate
+	}
+	// After a partial first day, one full week covers every possible weekday.
+	limit := day.AddDate(0, 0, 8)
+	for ; day.Before(slot.End) && day.Before(limit); day = day.AddDate(0, 0, 1) {
+		if slices.Contains(rule.Weekdays, int16(day.Weekday())) &&
+			day.Add(rule.StartTime).Before(slot.End) && slot.Start.Before(day.Add(rule.EndTime)) {
+			return true
+		}
+	}
+	return false
+}
+
+func weeklyRulesOverlap(a, b booking.LegacyWeeklyRule) bool {
+	if a.StartTime >= b.EndTime || b.StartTime >= a.EndTime {
+		return false
+	}
+	// Both rules repeat indefinitely, so any shared weekday occurs after both start dates.
+	for _, day := range a.Weekdays {
+		if slices.Contains(b.Weekdays, day) {
+			return true
+		}
+	}
+	return false
 }

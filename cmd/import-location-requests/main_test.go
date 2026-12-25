@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -14,17 +15,22 @@ func TestFilterFromToday(t *testing.T) {
 	}
 	date := func(day int) time.Time { return time.Date(2026, 11, day, 0, 0, 0, 0, zone) }
 	tab := booking.LegacyLocationTab{Rows: []booking.LegacyLocationRow{
-		{Number: 1, StartDate: date(1), Request: booking.LegacyLocation{Slots: []booking.LegacySlot{{Start: date(3)}}}},
-		{Number: 2, StartDate: date(2)},
-		{Number: 3, StartDate: date(3)},
+		{Number: 1, EndDate: date(1)},
+		{Number: 2, EndDate: date(2), Request: booking.LegacyLocation{Slots: []booking.LegacySlot{{Start: date(1)}}}},
+		{Number: 3, EndDate: date(3)},
 		{Number: 4, Problem: "invalid date"},
+		{Number: 5, Request: booking.LegacyLocation{WeeklyRule: &booking.LegacyWeeklyRule{StartDate: date(1)}}},
 	}}
 	// This instant is already November 2 in Bangkok.
 	now := time.Date(2026, 11, 1, 17, 0, 0, 0, time.UTC).In(zone)
 	if skipped := filterFromToday(&tab, now); skipped != 1 {
 		t.Fatalf("skipped %d rows, want 1", skipped)
 	}
-	if len(tab.Rows) != 3 || tab.Rows[0].Number != 2 || tab.Rows[1].Number != 3 || tab.Rows[2].Number != 4 {
+	var kept []int
+	for _, row := range tab.Rows {
+		kept = append(kept, row.Number)
+	}
+	if !slices.Equal(kept, []int{2, 3, 4, 5}) || !tab.Rows[0].Request.Slots[0].Start.Equal(date(1)) {
 		t.Fatalf("unexpected remaining rows: %+v", tab.Rows)
 	}
 }

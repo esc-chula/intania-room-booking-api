@@ -38,6 +38,8 @@ func locationTestRow(number string) []any {
 	return row
 }
 
+var locationTestRunAt = time.Date(2026, 11, 5, 17, 30, 0, 0, time.UTC)
+
 func TestParseLocationRows(t *testing.T) {
 	single := locationTestRow("001")
 	single[29] = "Use the side entrance"
@@ -51,12 +53,12 @@ func TestParseLocationRows(t *testing.T) {
 	timeline := locationTestRow("5")
 	timeline[30] = "ลง TIMELINE แล้ว"
 	rows := [][]any{{""}, locationTestHeader(), {"", "", "Legend"}, single, multi, weekly, custom, timeline}
-	tab, err := parseLocationRows("sheet-id", 0, "21", rows)
+	tab, err := parseLocationRows("sheet-id", 0, "21", rows, locationTestRunAt)
 	if err != nil || tab.Timeline != 1 || len(tab.Rows) != 4 {
 		t.Fatalf("unexpected parse result: %+v, %v", tab, err)
 	}
-	if got := tab.Rows[2].StartDate.Format("2006-01-02 -0700"); got != "2026-11-02 +0700" {
-		t.Fatalf("weekly row start date = %s", got)
+	if got := tab.Rows[2].EndDate.Format("2006-01-02 -0700"); got != "2026-11-09 +0700" {
+		t.Fatalf("weekly row end date = %s", got)
 	}
 	for i, want := range []struct {
 		kind, status string
@@ -96,10 +98,47 @@ func TestParseLocationRows(t *testing.T) {
 		t.Fatalf("blank contacts and timestamp: %+v", r)
 	}
 	single[0] = "1"
-	again, _ := parseLocationRows("sheet-id", 0, "21", [][]any{locationTestHeader(), single})
-	otherTab, _ := parseLocationRows("sheet-id", 52, "21", [][]any{locationTestHeader(), single})
+	again, _ := parseLocationRows("sheet-id", 0, "21", [][]any{locationTestHeader(), single}, locationTestRunAt)
+	otherTab, _ := parseLocationRows("sheet-id", 52, "21", [][]any{locationTestHeader(), single}, locationTestRunAt)
 	if again.Rows[0].Request.ID != r.ID || otherTab.Rows[0].Request.ID == r.ID {
 		t.Fatal("source IDs must be stable by request number and scoped to the tab")
+	}
+}
+
+func TestParseOpenEndedWeeklyRows(t *testing.T) {
+	for _, tc := range []struct {
+		name, start, end, submitted, wantDate, wantProblem string
+	}{
+		{name: "explicit start", start: "2/11/2026", submitted: "31/10/2026, 08:23:40", wantDate: "2026-11-02"},
+		{name: "submitted at Bangkok date", submitted: "2026-11-01T17:00:00Z", wantDate: "2026-11-02"},
+		{name: "run date fallback", wantDate: "2026-11-06"},
+		{name: "invalid start", start: "31/2/2026", wantProblem: "reservation dates"},
+		{name: "invalid end", end: "later", wantProblem: "reservation dates"},
+		{name: "invalid timestamp", submitted: "yesterday", wantProblem: "submission timestamp"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := locationTestRow("42")
+			row[14], row[15], row[16], row[34] = "ประจำสัปดาห์ / Weekly (Mon, Fri)", tc.start, tc.end, tc.submitted
+			tab, err := parseLocationRows("sheet-id", 0, "21", [][]any{locationTestHeader(), row}, locationTestRunAt)
+			if err != nil || len(tab.Rows) != 1 {
+				t.Fatalf("unexpected tab: %+v, %v", tab, err)
+			}
+			entry := tab.Rows[0]
+			if tc.wantProblem != "" {
+				if !strings.Contains(entry.Problem, tc.wantProblem) || entry.Request.WeeklyRule != nil {
+					t.Fatalf("unexpected invalid row: %+v", entry)
+				}
+				return
+			}
+			rule := entry.Request.WeeklyRule
+			if entry.Problem != "" || !entry.EndDate.IsZero() || entry.Request.BookingType != "WEEKLY" || len(entry.Request.Slots) != 0 || rule == nil {
+				t.Fatalf("unexpected weekly row: %+v", entry)
+			}
+			if rule.StartDate.Format("2006-01-02 -0700") != tc.wantDate+" +0700" || !reflect.DeepEqual(rule.Weekdays, []int16{1, 5}) ||
+				rule.StartTime != 8*time.Hour || rule.EndTime != 10*time.Hour {
+				t.Fatalf("unexpected rule: %+v", rule)
+			}
+		})
 	}
 }
 
@@ -115,6 +154,8 @@ func TestLocationRowsForReview(t *testing.T) {
 		{"ambiguous custom", "ระบุในข้อความการใช้งานรูปแบบอื่น / Other Patterns", "custom booking", 14},
 		{"weekly no matching days", "ประจำสัปดาห์ / Weekly (Tue)", "no matching weekday", 14},
 		{"invalid date", "31/2/2026", "reservation dates", 15},
+		{"single-day missing start", "", "reservation dates", 15},
+		{"single-day missing end", "", "reservation dates", 16},
 		{"reversed time", "07:00", "reservation times", 18},
 		{"note overrides", "Please start at 09:30", "notes may override", 28},
 		{"invalid timestamp", "yesterday", "submission timestamp", 34},
@@ -123,19 +164,19 @@ func TestLocationRowsForReview(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			row := locationTestRow("42")
 			row[tc.column] = tc.value
-			result, err := parseLocationRows("sheet-id", 0, "21", [][]any{locationTestHeader(), row})
+			result, err := parseLocationRows("sheet-id", 0, "21", [][]any{locationTestHeader(), row}, locationTestRunAt)
 			if err != nil || len(result.Rows) != 1 || !strings.Contains(result.Rows[0].Problem, tc.reason) {
 				t.Fatalf("unexpected result: %+v, %v", result, err)
 			}
 		})
 	}
-	duplicate, err := parseLocationRows("sheet-id", 0, "21", [][]any{locationTestHeader(), locationTestRow("3"), locationTestRow("03")})
+	duplicate, err := parseLocationRows("sheet-id", 0, "21", [][]any{locationTestHeader(), locationTestRow("3"), locationTestRow("03")}, locationTestRunAt)
 	if err != nil || len(duplicate.Rows) != 2 || duplicate.Rows[0].Problem != "duplicate request number (A)" || duplicate.Rows[1].Problem != duplicate.Rows[0].Problem {
 		t.Fatalf("duplicate could be imported: %+v, %v", duplicate, err)
 	}
 	badHeader := locationTestHeader()
 	badHeader[35] = "Unknown"
-	if _, err := parseLocationRows("sheet-id", 0, "21", [][]any{badHeader, locationTestRow("1")}); err == nil || !strings.Contains(err.Error(), "column AJ") {
+	if _, err := parseLocationRows("sheet-id", 0, "21", [][]any{badHeader, locationTestRow("1")}, locationTestRunAt); err == nil || !strings.Contains(err.Error(), "column AJ") {
 		t.Fatalf("a changed column must fail validation: %v", err)
 	}
 }
@@ -171,7 +212,7 @@ func TestReadLocationTabUsesSelectedTab(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tab, err := readLocationTab(ctx, service, source, "21")
+		tab, err := readLocationTab(ctx, service, source, "21", locationTestRunAt)
 		if err != nil || len(tab.Rows) != 1 || tab.Rows[0].Problem != "" || tab.Rows[0].Number != 2 || tab.Rows[0].Request.ID != tc.previousID {
 			t.Fatalf("wrong rows or changed import identity for %s: %+v, %v", tc.sheetRange, tab, err)
 		}
@@ -180,7 +221,7 @@ func TestReadLocationTabUsesSelectedTab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readLocationTab(ctx, service, source, "21"); err == nil || !strings.Contains(err.Error(), "tab in GOOGLE_SHEET_RANGE was not found") {
+	if _, err := readLocationTab(ctx, service, source, "21", locationTestRunAt); err == nil || !strings.Contains(err.Error(), "tab in GOOGLE_SHEET_RANGE was not found") {
 		t.Fatalf("unknown tab should fail before reading values, got %v", err)
 	}
 	if got := valueCalls.Load(); got != 2 {

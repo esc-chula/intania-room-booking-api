@@ -66,13 +66,15 @@ make import-location-requests DRY_RUN=1
 make import-location-requests
 ```
 
-To import only rows whose Sheet start date is today or later in Bangkok, run `make import-location-requests FROM_TODAY=1`. Add `DRY_RUN=1` to preview either mode. The cutoff applies to the whole row, including weekly or multi-day requests with later occurrences, and the output reports the number skipped by date.
+Run `make import-location-requests FROM_TODAY=1` to import requests whose Sheet end date in Q is today or later in Bangkok, plus valid open-ended weekly requests. The cutoff selects whole requests, including all occurrences on a selected row. Add `DRY_RUN=1` to preview either mode.
 
 The room import matches by building and room name, preserving IDs used by existing requests. Put `capacity`, `remark`, and `rules` on the room in `rooms.json`. Use the `access` entry for each eligible requester role to specify equipment and regular hours in Bangkok time. Use an `[open, close]` pair in `HH:MM` for `weekdays`, `weekends`, `saturday`, or `sunday`. Omitted fields preserve existing values. The import reuses existing rules with the same text in the same room, including inactive rules. It adds missing access and rules, updates supplied fields and hours, and reports how many rooms have changes. Removing an entry from the file does not remove it from the database.
 
 The request import uses `GOOGLE_SPREADSHEET_ID`, `GOOGLE_SHEET_RANGE`, and the same read-only ADC setup as the API. For example, `GOOGLE_SHEET_RANGE='จองห้อง!A9:AM'` selects the `จองห้อง` tab. The importer scans columns A through AJ from the top of that tab to find the header and import all eligible rows. Keep column A request numbers stable and unique within the tab.
 
 For new imports, column T supplies the location request's purpose, column AC its general remark, and column AD the remark on each occurrence. Imported requests start with extended hours unselected.
+
+A weekly row can omit its end date. The importer stores one weekly rule for that row and reports it in the preview and import totals. For a weekly row with no start date in P, the importer uses the Bangkok date of the submission timestamp in AI. If AI is also blank, it uses the Bangkok date of the import. The first reservation falls on the first selected weekday on or after that date. Approved weekly rules are included in overlap reports until the request is cancelled.
 
 Review the preview output for skipped Sheet rows and approved room/time overlaps. Correct skipped rows in the Sheet and rerun the command. Approved overlaps retain their source status. Times are interpreted in Bangkok time. New users receive their configured Chula email and `USER_A` role. The request contact email comes from AJ and can be blank. Existing rooms, users, and imported requests are reused on reruns. Edits to previously imported requests require a separate data correction. Use `DRY_RUN=1` for a read-only preview of either command.
 
