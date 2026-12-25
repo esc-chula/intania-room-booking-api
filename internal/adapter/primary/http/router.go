@@ -39,21 +39,18 @@ func NewRouter(config RouterConfig) http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Get("/health", config.Health.Healthz)
 	r.Get("/ready", config.Health.Readyz)
+	authenticate := authenticationUnavailable
 	if config.Auth != nil {
-		r.Route("/api/v1/auth", func(r chi.Router) {
-			r.With(config.Auth.Authenticate).Get("/me", config.Auth.Me)
-			r.Post("/logout", config.Auth.Logout)
-		})
+		authenticate = config.Auth.Authenticate
+		r.Post("/api/v1/auth/logout", config.Auth.Logout)
 	}
+	// Without auth, the fallback middleware answers 503 before Me is reached.
+	r.With(authenticate).Get("/api/v1/auth/me", config.Auth.Me)
 	if config.SheetBookings != nil {
 		limitSheets := requestmiddleware.SheetRateLimit(func(ctx context.Context) (string, bool) {
 			u, ok := auth.CurrentUser(ctx)
 			return u.ID, ok
 		})
-		authenticate := authenticationUnavailable
-		if config.Auth != nil {
-			authenticate = config.Auth.Authenticate
-		}
 		r.With(authenticate, limitSheets).Get("/api/v1/admin/sheet-bookings", config.SheetBookings.List)
 		r.With(authenticate, limitSheets).Get("/api/v1/admin/sheet-bookings/calendar", config.SheetBookings.Calendar)
 		r.With(authenticate, limitSheets).Get("/api/v1/admin/sheet-bookings/weekly", config.SheetBookings.Weekly)

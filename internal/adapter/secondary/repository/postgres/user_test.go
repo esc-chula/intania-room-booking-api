@@ -138,6 +138,32 @@ func TestUsersIntegration(t *testing.T) {
 	}
 }
 
+func TestFindUserProfileFields(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	repo := NewUsers(pool)
+	for _, tc := range []struct {
+		name                 string
+		title, phone         any
+		wantTitle, wantPhone string
+	}{
+		{name: "values", title: "นาย", phone: "0812345678", wantTitle: "นาย", wantPhone: "0812345678"},
+		{name: "null"},
+		{name: "blank", title: "", phone: "  "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var id string
+			if err := pool.QueryRow(ctx, `INSERT INTO users (id, title, phone, role, active) VALUES (gen_random_uuid(), $1, $2, 'USER_B', true) RETURNING id::text`, tc.title, tc.phone).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			u, err := repo.FindUserByID(ctx, id)
+			if err != nil || u.Title != tc.wantTitle || u.Phone != tc.wantPhone {
+				t.Fatalf("profile: %+v %v", u, err)
+			}
+		})
+	}
+}
+
 func TestBootstrapUsersIntegration(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()

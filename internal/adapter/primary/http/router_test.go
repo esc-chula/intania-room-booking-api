@@ -130,13 +130,13 @@ func TestRoutesAndSwagger(t *testing.T) {
 				if strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/auth/") || env == "production" && strings.HasPrefix(path, "/swagger/") {
 					want = http.StatusNotFound
 				}
-				if strings.HasPrefix(path, "/api/v1/admin/sheet-bookings") {
+				if path == "/api/v1/auth/me" || strings.HasPrefix(path, "/api/v1/admin/sheet-bookings") {
 					want = http.StatusServiceUnavailable
 				}
 				if w.Code != want {
 					t.Errorf("GET %s = %d, want %d", path, w.Code, want)
 				}
-				if path == "/api/v1/admin/sheet-bookings" && w.Code == http.StatusServiceUnavailable && w.Body.String() != `{"error":"authentication unavailable"}` {
+				if want == http.StatusServiceUnavailable && (w.Body.String() != `{"error":"authentication unavailable"}` || w.Header().Get("Cache-Control") != "no-store") {
 					t.Fatalf("unavailable authentication response: %d %s", w.Code, w.Body.String())
 				}
 				if path == "/swagger/doc.json" && want == http.StatusOK {

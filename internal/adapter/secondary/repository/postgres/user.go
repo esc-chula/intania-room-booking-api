@@ -21,11 +21,11 @@ var (
 
 func NewUsers(pool *pgxpool.Pool) *Users { return &Users{pool: pool} }
 
-const userColumns = `id::text, COALESCE(first_name, ''), COALESCE(last_name, ''), COALESCE(email, ''), COALESCE(student_id, ''), role::text, COALESCE(active, false)`
+const userColumns = `id::text, COALESCE(first_name, ''), COALESCE(last_name, ''), COALESCE(email, ''), COALESCE(btrim(title), ''), COALESCE(btrim(phone), ''), COALESCE(student_id, ''), role::text, COALESCE(active, false)`
 
 func scanUser(row pgx.Row) (user.User, error) {
 	var u user.User
-	err := row.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.StudentID, &u.Role, &u.Active)
+	err := row.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Title, &u.Phone, &u.StudentID, &u.Role, &u.Active)
 	return u, err
 }
 
