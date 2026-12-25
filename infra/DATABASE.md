@@ -60,6 +60,18 @@ terraform -chdir=infra/bootstrap plan -var="project_id=PROJECT_ID" -var="state_b
 terraform -chdir=infra/bootstrap apply /tmp/room-booking-bootstrap.tfplan
 ```
 
+## Run catalog and legacy request imports
+
+The separate **import-rooms**, **import-projects**, and **import-location-requests** Actions run their matching Make targets from `main` through the protected `database-production` environment. They use the same database credentials, target verification, Cloud SQL Auth Proxy, and concurrency group as the bootstrap workflows.
+
+Before the first run, review and apply the updated `infra/bootstrap` stack using the existing state and project values described above. Its federation allowlist must include all three import workflow paths. Apply required migrations before importing. The location importer requires migration `00014` or later. Load rooms before importing location requests. Projects can be imported independently after migrations.
+
+All three workflows default to a read-only preview (`DRY_RUN=1`). Run the workflow with **apply_changes** unchecked and review the job output. Select **apply_changes** to write (`DRY_RUN=0`). Rooms and projects use the committed `rooms.json` and `projects.json` from the selected `main` commit. Review catalog changes before merging them.
+
+For **import-location-requests**, set repository variables `GOOGLE_SPREADSHEET_ID` and `GOOGLE_SHEET_RANGE`, enable the Google Sheets API in the project, and share the source spreadsheet as Viewer with the service account in `GCP_DATABASE_SA`. The workflow uses federated Application Default Credentials from the authentication step. Verify Sheet access with a preview before applying changes. It needs no service account key file.
+
+The optional **from_today** input defaults to false, importing the full eligible history. Selecting it passes `FROM_TODAY=1`, including requests ending today or later in Bangkok and valid open-ended weekly requests. Review skipped rows and approved overlaps in the output. Reruns reuse imported requests by their stable per-tab Sheet request number. See the README import sections for existing update and rerun behavior.
+
 ## 2. Create database and secrets
 
 With `DB_RUNTIME_ENABLED=false`, run **Terraform infrastructure**, review the plan, and approve its `infra-apply` job. This creates the database, empty Secret Manager secrets and IAM bindings while preserving the existing Cloud Run image. Do not omit the existing image or state variables. If the project is new, first follow the registry and state bootstrap in `infra/README.md`, then complete the bootstrap identities before this apply.

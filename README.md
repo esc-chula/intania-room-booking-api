@@ -76,6 +76,8 @@ GitHub Actions runs these jobs on pull requests to `main` and pushes to `main`:
 
 Configure the repository's branch protection or ruleset to require all four checks on `main`. These settings live in GitHub and are not configured by the workflow file. The main-only `publish` job depends on all checks and downloads the image that passed the container job, then tags and pushes that same image without rebuilding it. Failed runtime logs are retained as artifacts for seven days; the tested image artifact is retained for one day. The existing release workflow continues to require a successful main CI run for the selected commit.
 
+Manual production imports are also available as three separate GitHub Actions. Each defaults to a read-only preview. See the [database operations runbook](infra/DATABASE.md#run-catalog-and-legacy-request-imports) for setup, inputs, and write mode.
+
 ## Import the project catalog
 
 After `make migrate-up`, preview and import the catalog in `projects.json` using the exported `DATABASE_URL` or the value in `.env`.
