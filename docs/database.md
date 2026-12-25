@@ -74,6 +74,12 @@ The migration creates the rule table without rewriting existing requests. Down r
 
 Future submission must allow `USER_A` to create location requests and `USER_B` to create all five request types. `OS` and `ADMIN` have separate management roles. User B submission requires organization, project name and code, and headcount. Location and parking submissions also require their subtype purpose. The submission service must verify that the supplied name and code match the same catalog entry, then store its `project_id` and the submitted name and code as snapshots.
 
+## Room code removal (migration `00015`)
+
+Room relationships use `rooms.id`. Room search and imports use room names. Up drops `rooms.code` and stops if any room has a non-NULL code. Preserve those values and clear the column before retrying. Down restores a nullable `varchar` column with NULL values. Projects retain their unique `code` field.
+
+Deploy the API version that searches by room name before applying `00015`. If rolling back to an API version that queries `rooms.code`, restore the column first.
+
 ## PostgreSQL integration tests
 
 PostgreSQL integration tests use temporary schemas and opt in with `TEST_DATABASE_URL`:

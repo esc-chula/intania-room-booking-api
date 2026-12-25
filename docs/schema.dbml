@@ -75,7 +75,6 @@ Table rooms {
   id uuid [pk]
   building_id uuid [not null]
 
-  code varchar
   name varchar [not null]
   capacity int
   description text

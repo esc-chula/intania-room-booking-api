@@ -313,7 +313,7 @@ const docTemplate = `{
                         "CookieAuth": []
                     }
                 ],
-                "description": "Returns every matching room in the caller's catalog, including booked and unavailable rooms. USER_A and USER_B see their own catalogs; OS and ADMIN preview the USER_B catalog. Send start_at and end_at together to get availability; without them availability is null. Status is AVAILABLE, BOOKED, or UNAVAILABLE. Pending requests appear in intervals but do not block a room. code, capacity, description, opens_at, closes_at, and reason may be null.",
+                "description": "Returns every matching room in the caller's catalog, including booked and unavailable rooms. USER_A and USER_B see their own catalogs; OS and ADMIN preview the USER_B catalog. Send start_at and end_at together to get availability; without them availability is null. Status is AVAILABLE, BOOKED, or UNAVAILABLE. Pending requests appear in intervals but do not block a room. capacity, description, opens_at, closes_at, and reason may be null.",
                 "produces": [
                     "application/json"
                 ],
@@ -358,7 +358,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Case-insensitive search in room name or code",
+                        "description": "Case-insensitive search in room name",
                         "name": "q",
                         "in": "query"
                     }
@@ -594,9 +594,6 @@ const docTemplate = `{
                 },
                 "capacity": {
                     "type": "integer"
-                },
-                "code": {
-                    "type": "string"
                 },
                 "description": {
                     "type": "string"

@@ -77,7 +77,7 @@ func TestRoomImportIntegration(t *testing.T) {
 	assertImportCount(t, pool, `SELECT count(*) FROM buildings WHERE id = '`+migrationRoomID+`' AND name = 'ENG 100'`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE id = '`+migrationRoomID+`' AND name = '301' AND capacity = 50
 		AND building_id = '`+migrationRoomID+`' AND NOT active AND floor = 3 AND remark = 'ข้อควรระวัง'`, 1)
-	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Large meeting' AND capacity IS NULL AND description IS NULL AND code IS NULL`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Large meeting' AND capacity IS NULL AND description IS NULL`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE room_id = '`+migrationRoomID+`'
 		AND role = 'USER_A' AND equipment = ARRAY['Projector']`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM room_access WHERE room_id = '`+migrationRoomID+`'

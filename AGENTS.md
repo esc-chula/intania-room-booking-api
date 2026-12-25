@@ -127,6 +127,8 @@ Migration `00011` drops `external_identities` and any stored rows without `CASCA
 
 Migration `00012` adds shared organization type, purpose, and request-wide headcount. Migration `00013` moves purpose to the location and parking subtypes and adds a general location remark and an extended-hours selection with a required remark when selected. Migration `00014` adds rules for open-ended weekly location requests. Apply `00014` before running the location importer. These migrations guard against rollback data loss.
 
+Migration `00015` removes `rooms.code` after checking for stored values. Room search matches room names. Deploy that API change before applying the migration. Project codes remain the catalog key.
+
 ## Booking, Availability & Audit Requirements
 
 A shared `request` has a `request_type` of `LOCATION`, `EQUIPMENT`, `PARKING`, `ROUTE_CHANGE`, or `OTHER`, with a corresponding one-to-one subtype. `requests.status` is the single status for the entire request: `PENDING`, `APPROVED`, or `CANCELLED`. `OTHER` must have NULL status; creation code must explicitly set `PENDING` for other types because status has no database default. A dated `location_request` can contain multiple `location_request_occurrences`. Each occurrence has its own room, `start_at`, `end_at`, attendee count, remark, and requested equipment; do not flatten the model into one shared room or time slot. An imported open-ended weekly request stores one `location_request_weekly_rules` row with the schedule in Bangkok time. Both occurrences and rules use the parent request status. Subtype selection and initial-status behavior belong in future domain use cases; the current schema adds no subtype-matching triggers.

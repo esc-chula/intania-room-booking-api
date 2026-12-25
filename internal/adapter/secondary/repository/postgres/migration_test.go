@@ -20,6 +20,7 @@ const roomRuleRoleMigration = "00010_drop_room_rule_role.sql"
 const externalIdentitiesMigration = "00011_drop_external_identities.sql"
 const sharedRequestDetailsMigration = "00012_share_request_details.sql"
 const locationRemarksMigration = "00013_move_request_purpose_and_add_location_remarks.sql"
+const roomCodeMigration = "00015_drop_room_code.sql"
 
 const (
 	migrationUserID      = "11111111-1111-4111-8111-111111111111"
@@ -81,6 +82,34 @@ func schemaDefinition(t *testing.T, pool *pgxpool.Pool) string {
 		t.Fatal(err)
 	}
 	return definition
+}
+
+func TestRoomCodeMigrationUpgradeAndRollback(t *testing.T) {
+	pool := testPoolAtVersion(t, 14)
+	seedMigrationResources(t, pool)
+	execSQL(t, pool, `INSERT INTO projects (id, code, name) VALUES ($1, '1001', 'Project')`, migrationProjectID)
+	execSQL(t, pool, `UPDATE rooms SET code = 'E3-305' WHERE id = $1`, migrationRoomID)
+	before := schemaDefinition(t, pool)
+
+	if err := applyMigration(t, pool, roomCodeMigration, "Up"); err == nil || !strings.Contains(err.Error(), "would discard room codes") {
+		t.Fatalf("expected room code guard error, got %v", err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE code = 'E3-305'`, 1)
+
+	execSQL(t, pool, `UPDATE rooms SET code = NULL WHERE id = $1`, migrationRoomID)
+	if err := applyMigration(t, pool, roomCodeMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	wantSQLError(t, pool, "42703", `SELECT code FROM rooms`)
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE name = 'Room'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM projects WHERE code = '1001'`, 1)
+	if err := applyMigration(t, pool, roomCodeMigration, "Down"); err != nil {
+		t.Fatal(err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM rooms WHERE code IS NULL`, 1)
+	if after := schemaDefinition(t, pool); after != before {
+		t.Fatal("rollback schema differs from migration 00014")
+	}
 }
 
 func TestRequestSchemaMigrationUpgradeAndRollback(t *testing.T) {

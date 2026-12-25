@@ -17,7 +17,7 @@ func NewRooms(pool *pgxpool.Pool) *Rooms { return &Rooms{pool: pool} }
 
 func (r *Rooms) ListCatalog(ctx context.Context, role string, filter room.Filter) ([]room.Room, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT r.id::text, r.code, r.name, b.id::text, b.name, r.capacity,
+		SELECT r.id::text, r.name, b.id::text, b.name, r.capacity,
 			COALESCE(array_remove(a.equipment, NULL), '{}'), r.description,
 			COALESCE((SELECT array_agg(DISTINCT description ORDER BY description)
 				FROM room_rules WHERE room_id = r.id AND active), '{}')
@@ -27,8 +27,7 @@ func (r *Rooms) ListCatalog(ctx context.Context, role string, filter room.Filter
 		WHERE r.active
 			AND (@building_id::text = '' OR r.building_id = NULLIF(@building_id::text, '')::uuid)
 			AND (@min_capacity::int = 0 OR r.capacity >= @min_capacity::int)
-			AND (strpos(lower(r.name), lower(@search::text)) > 0
-				OR strpos(lower(r.code), lower(@search::text)) > 0)
+			AND strpos(lower(r.name), lower(@search::text)) > 0
 			AND NOT EXISTS (
 				SELECT 1 FROM unnest(@equipment::text[]) AS wanted(label)
 				WHERE NOT EXISTS (
@@ -43,7 +42,7 @@ func (r *Rooms) ListCatalog(ctx context.Context, role string, filter room.Filter
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (room.Room, error) {
 		var item room.Room
-		err := row.Scan(&item.ID, &item.Code, &item.Name, &item.Building.ID, &item.Building.Name,
+		err := row.Scan(&item.ID, &item.Name, &item.Building.ID, &item.Building.Name,
 			&item.Capacity, &item.Equipment, &item.Description, &item.Rules)
 		return item, err
 	})

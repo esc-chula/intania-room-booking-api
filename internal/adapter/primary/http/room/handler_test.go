@@ -59,7 +59,7 @@ func search(service *stubRooms, rawQuery, token string) *httptest.ResponseRecord
 func TestSearchParsesFilters(t *testing.T) {
 	service := &stubRooms{result: domainroom.Result{EarliestBookingDate: "2027-01-15", Items: []domainroom.Room{{ID: "room", Name: "305", Equipment: []string{}, Rules: []string{}}}}}
 	w := search(service, "start_at=2027-01-15T18:00:00%2B07:00&end_at=2027-01-15T20:00:00%2B07:00&building_id=94F29018-28d8-48a3-96d7-b2a4961cfcec&min_capacity=30&equipment=Projector&equipment=%20Microphone%20&q=305", "valid")
-	const body = `{"earliest_booking_date":"2027-01-15","items":[{"id":"room","code":null,"name":"305","building":{"id":"","name":""},"capacity":null,"equipment":[],"description":null,"rules":[],"availability":null}]}` + "\n"
+	const body = `{"earliest_booking_date":"2027-01-15","items":[{"id":"room","name":"305","building":{"id":"","name":""},"capacity":null,"equipment":[],"description":null,"rules":[],"availability":null}]}` + "\n"
 	if w.Code != http.StatusOK || w.Body.String() != body || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("response: %d %v %s", w.Code, w.Header(), w.Body.String())
 	}

@@ -24,12 +24,12 @@ func seedRooms(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	execSQL(t, pool, `
 		INSERT INTO buildings (id, name) VALUES ('`+buildingThree+`', 'ENG 3'), ('`+buildingHundred+`', 'ENG 100');
-		INSERT INTO rooms (id, building_id, code, name, capacity, description, active) VALUES
-			('`+room305+`', '`+buildingThree+`', 'E3-305', 'Room 305', 40, 'Classroom', true),
-			('`+room306+`', '`+buildingThree+`', NULL, '306', NULL, NULL, true),
-			('`+roomHall+`', '`+buildingHundred+`', NULL, 'Hall 100%', 30, NULL, true),
-			('00000000-0000-0000-0000-000000000901', '`+buildingThree+`', NULL, 'Inactive', 40, NULL, false),
-			('00000000-0000-0000-0000-000000000902', '`+buildingThree+`', NULL, 'No access', 40, NULL, true);
+		INSERT INTO rooms (id, building_id, name, capacity, description, active) VALUES
+			('`+room305+`', '`+buildingThree+`', 'Room 305', 40, 'Classroom', true),
+			('`+room306+`', '`+buildingThree+`', '306', NULL, NULL, true),
+			('`+roomHall+`', '`+buildingHundred+`', 'Hall 100%', 30, NULL, true),
+			('00000000-0000-0000-0000-000000000901', '`+buildingThree+`', 'Inactive', 40, NULL, false),
+			('00000000-0000-0000-0000-000000000902', '`+buildingThree+`', 'No access', 40, NULL, true);
 		INSERT INTO room_access (room_id, role, equipment) VALUES
 			('`+room305+`', 'USER_A', ARRAY['Projector']),
 			('`+room305+`', 'USER_B', ARRAY[' Projector ', 'Microphone', NULL]),
@@ -60,8 +60,8 @@ func TestListCatalog(t *testing.T) {
 		{"every equipment item is required", user.RoleUserB, room.Filter{Equipment: []string{"projector", "microphone"}}, []string{room305}},
 		{"equipment belongs to the role", user.RoleUserA, room.Filter{Equipment: []string{"Microphone"}}, nil},
 		{"equipment matches whole labels", user.RoleUserB, room.Filter{Equipment: []string{"Project"}}, nil},
-		{"search code", user.RoleUserB, room.Filter{Search: "e3-3"}, []string{room305}},
-		{"search name", user.RoleUserB, room.Filter{Search: "HALL"}, []string{roomHall}},
+		{"search room number in name", user.RoleUserB, room.Filter{Search: "305"}, []string{room305}},
+		{"search name ignoring case", user.RoleUserB, room.Filter{Search: "HALL"}, []string{roomHall}},
 		{"search treats wildcards as text", user.RoleUserB, room.Filter{Search: "%"}, []string{roomHall}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,10 +83,10 @@ func TestListCatalog(t *testing.T) {
 		t.Fatalf("rooms: %+v %v", items, err)
 	}
 	sparse, full := items[0], items[1]
-	if sparse.Code != nil || sparse.Capacity != nil || sparse.Description != nil || sparse.Equipment == nil || len(sparse.Equipment) != 0 || sparse.Rules == nil || len(sparse.Rules) != 0 {
+	if sparse.Capacity != nil || sparse.Description != nil || sparse.Equipment == nil || len(sparse.Equipment) != 0 || sparse.Rules == nil || len(sparse.Rules) != 0 {
 		t.Fatalf("sparse room: %+v", sparse)
 	}
-	if *full.Code != "E3-305" || *full.Capacity != 40 || *full.Description != "Classroom" || full.Building != (room.Building{ID: buildingThree, Name: "ENG 3"}) ||
+	if *full.Capacity != 40 || *full.Description != "Classroom" || full.Building != (room.Building{ID: buildingThree, Name: "ENG 3"}) ||
 		!reflect.DeepEqual(full.Equipment, []string{" Projector ", "Microphone"}) || !reflect.DeepEqual(full.Rules, []string{"Ask staff", "Return the key"}) {
 		t.Fatalf("full room: %+v", full)
 	}

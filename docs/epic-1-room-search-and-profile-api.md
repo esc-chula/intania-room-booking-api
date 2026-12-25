@@ -14,7 +14,7 @@ Find rooms that match the booking form filters, show whether each room can be se
 | `building_id` | Optional building UUID. Omit for all buildings. |
 | `min_capacity` | Optional positive integer. Match rooms with at least this capacity. Rooms without a known capacity are excluded when this filter is applied. |
 | `equipment` | Optional repeatable filter, such as `equipment=Projector&equipment=Microphone`. A room must have every requested item. Match whole labels after trimming whitespace and ignoring case. |
-| `q` | Optional case-insensitive name or code search. |
+| `q` | Optional case-insensitive room name search. |
 
 This example searches for a room for 30 people with a projector.
 
@@ -32,7 +32,6 @@ Return the matching visible rooms in building and room order. Include booked and
   "items": [
     {
       "id": "e54e24ab-9402-4e6e-8ab0-751ab0295c06",
-      "code": "305",
       "name": "Room 305",
       "building": {
         "id": "94f29018-28d8-48a3-96d7-b2a4961cfcec",
@@ -66,7 +65,7 @@ Return the matching visible rooms in building and room order. Include booked and
 }
 ```
 
-`code`, `capacity`, and `description` may be `null`. `building` contains its UUID and name. `equipment`, `rules`, and `intervals` are arrays, including when empty. Read requestable equipment from the catalog role's `room_access` entry. A NULL list becomes an empty array. Include each distinct active rule description for the room. The catalog stores optional floor and remark metadata. Room photos are still outside this handoff.
+`capacity` and `description` may be `null`. `building` contains its UUID and name. `equipment`, `rules`, and `intervals` are arrays, including when empty. Read requestable equipment from the catalog role's `room_access` entry. A NULL list becomes an empty array. Include each distinct active rule description for the room. The catalog stores optional floor and remark metadata. Room photos are still outside this handoff.
 
 ### Availability and room visibility
 
