@@ -123,14 +123,14 @@ func TestRoutesAndSwagger(t *testing.T) {
 					t.Errorf("GET %s = %d, want 404", oldPath, w.Code)
 				}
 			}
-			for _, path := range []string{"/health", "/ready", "/swagger/doc.json", "/swagger/index.html", "/api/v1/auth/me", "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/admin/sheet-bookings", "/api/v1/admin/sheet-bookings/calendar?year=2026&month=11", "/api/v1/admin/sheet-bookings/weekly?start_date=2026-11-02", "/auth/google/login", "/auth/google/callback"} {
+			for _, path := range []string{"/health", "/ready", "/swagger/doc.json", "/swagger/index.html", "/api/v1/auth/me", "/api/v1/rooms", "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/admin/sheet-bookings", "/api/v1/admin/sheet-bookings/calendar?year=2026&month=11", "/api/v1/admin/sheet-bookings/weekly?start_date=2026-11-02", "/auth/google/login", "/auth/google/callback"} {
 				w := httptest.NewRecorder()
 				router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 				want := http.StatusOK
 				if strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/auth/") || env == "production" && strings.HasPrefix(path, "/swagger/") {
 					want = http.StatusNotFound
 				}
-				if path == "/api/v1/auth/me" || strings.HasPrefix(path, "/api/v1/admin/sheet-bookings") {
+				if path == "/api/v1/auth/me" || path == "/api/v1/rooms" || strings.HasPrefix(path, "/api/v1/admin/sheet-bookings") {
 					want = http.StatusServiceUnavailable
 				}
 				if w.Code != want {
@@ -151,7 +151,7 @@ func TestRoutesAndSwagger(t *testing.T) {
 					if spec.BasePath != "/" {
 						t.Fatalf("base path: %q", spec.BasePath)
 					}
-					for _, documented := range []string{"/health", "/ready", "/api/v1/auth/me", "/api/v1/admin/sheet-bookings", "/api/v1/admin/sheet-bookings/calendar", "/api/v1/admin/sheet-bookings/weekly", "/auth/google/url", "/auth/google/login", "/auth/google/callback"} {
+					for _, documented := range []string{"/health", "/ready", "/api/v1/auth/me", "/api/v1/rooms", "/api/v1/admin/sheet-bookings", "/api/v1/admin/sheet-bookings/calendar", "/api/v1/admin/sheet-bookings/weekly", "/auth/google/url", "/auth/google/login", "/auth/google/callback"} {
 						if spec.Paths[documented]["get"] == nil {
 							t.Fatalf("missing GET %s documentation", documented)
 						}
@@ -160,7 +160,7 @@ func TestRoutesAndSwagger(t *testing.T) {
 					if cookieAuth["type"] != "apiKey" || cookieAuth["in"] != "header" || cookieAuth["name"] != "Cookie" {
 						t.Fatalf("cookie auth definition: %+v", cookieAuth)
 					}
-					for _, path := range []string{"/api/v1/admin/sheet-bookings", "/api/v1/admin/sheet-bookings/calendar", "/api/v1/admin/sheet-bookings/weekly"} {
+					for _, path := range []string{"/api/v1/rooms", "/api/v1/admin/sheet-bookings", "/api/v1/admin/sheet-bookings/calendar", "/api/v1/admin/sheet-bookings/weekly"} {
 						operation, ok := spec.Paths[path]["get"].(map[string]any)
 						if !ok || operation["security"] == nil {
 							t.Fatalf("missing cookie security for %s", path)

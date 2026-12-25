@@ -30,7 +30,7 @@ The cleaned DBML is adjusted to preserve two existing authentication details: th
 
 Down locks the affected tables and refuses to proceed if any table introduced by `00005`, any room rule, or any non-NULL user title contains data. Preserve or migrate that data explicitly before retrying; rollback never silently discards it. When guards pass, Down restores the migration-`00004` structures and converts user, room, and audit timestamps back to timezone-free UTC values. Users and pending OAuth states/verifiers are retained. The added OAuth `created_at` metadata is removed, even when OAuth states exist.
 
-Apply migrations separately from API startup through `make migrate-up` or the existing deployment workflow. The current API still accesses only `users` and `oauth_states`, so existing runtime grants remain sufficient. Deploy the timestamp-write change with migration `00005`; ensure older API revisions cannot write using their timezone-free expression under a non-UTC session. When rolling back, coordinate the older API code with restoration of the old timestamp types.
+Apply migrations separately from API startup through `make migrate-up` or the existing deployment workflow. Room search also reads the room catalog and booking tables, so apply the runtime grants in `infra/DATABASE.md` before releasing it. Deploy the timestamp-write change with migration `00005`; ensure older API revisions cannot write using their timezone-free expression under a non-UTC session. When rolling back, coordinate the older API code with restoration of the old timestamp types.
 
 ## Room catalog (migration `00006`)
 
@@ -51,6 +51,10 @@ Migration `00010` removes role assignments from room rules. It preserves every r
 ## External identities removal (migration `00011`)
 
 Migration `00011` drops the unused `external_identities` table and any rows it contains. It does not use `CASCADE`: unexpected dependent objects cause the migration to fail without changes. Down recreates the original empty table, including its UUID primary key, required user foreign key, required provider fields, and unique `(provider, provider_user_id)` constraint; deleted rows are not recovered. Users, OAuth states, and authentication behavior are unchanged. Apply through `make migrate-up`, separately from API startup.
+
+## Room location type (migration `00012`)
+
+Migration `00012` adds the nullable `rooms.location_type`. Existing rooms keep NULL until approved values are imported through `location_type` in `rooms.json`. Down refuses to run while any room has a location type.
 
 PostgreSQL integration tests use temporary schemas and opt in with `TEST_DATABASE_URL`:
 

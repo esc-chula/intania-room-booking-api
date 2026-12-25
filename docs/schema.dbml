@@ -81,6 +81,7 @@ Table rooms {
   description text
   remark text
   floor int
+  location_type varchar [note: 'NULL until the approved value is imported']
   active boolean [default: true]
 
   created_at timestamptz

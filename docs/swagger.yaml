@@ -10,6 +10,80 @@ definitions:
       status:
         type: string
     type: object
+  room.Availability:
+    properties:
+      closes_at:
+        type: string
+      date:
+        type: string
+      intervals:
+        items:
+          $ref: '#/definitions/room.Interval'
+        type: array
+      opens_at:
+        type: string
+      reason:
+        type: string
+      status:
+        type: string
+    type: object
+  room.Building:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+    type: object
+  room.Interval:
+    properties:
+      end_at:
+        type: string
+      start_at:
+        type: string
+      status:
+        type: string
+    type: object
+  room.Result:
+    properties:
+      earliest_booking_date:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/room.Room'
+        type: array
+    type: object
+  room.Room:
+    properties:
+      availability:
+        $ref: '#/definitions/room.Availability'
+      building:
+        $ref: '#/definitions/room.Building'
+      capacity:
+        type: integer
+      code:
+        type: string
+      description:
+        type: string
+      equipment:
+        items:
+          type: string
+        type: array
+      id:
+        type: string
+      location_type:
+        type: string
+      name:
+        type: string
+      rules:
+        items:
+          type: string
+        type: array
+    type: object
+  room.errorResponse:
+    properties:
+      error:
+        type: string
+    type: object
   sheetbooking.Booking:
     properties:
       conflicted:
@@ -338,6 +412,71 @@ paths:
       summary: Get current user
       tags:
       - auth
+  /api/v1/rooms:
+    get:
+      description: Returns every matching room in the caller's catalog, including
+        booked and unavailable rooms. USER_A and USER_B see their own catalogs; OS
+        and ADMIN preview the USER_B catalog. Send start_at and end_at together to
+        get availability; without them availability is null. Status is AVAILABLE,
+        BOOKED, or UNAVAILABLE. Pending requests appear in intervals but do not block
+        a room. code, location_type, capacity, description, opens_at, closes_at, and
+        reason may be null.
+      parameters:
+      - description: RFC 3339 start time; requires end_at and the same Bangkok date
+        in: query
+        name: start_at
+        type: string
+      - description: RFC 3339 end time; requires start_at and must be later
+        in: query
+        name: end_at
+        type: string
+      - description: Building UUID
+        in: query
+        name: building_id
+        type: string
+      - description: Minimum capacity; excludes rooms without a known capacity
+        in: query
+        name: min_capacity
+        type: integer
+      - collectionFormat: multi
+        description: Required equipment label; repeat for more items
+        in: query
+        items:
+          type: string
+        name: equipment
+        type: array
+      - description: Case-insensitive search in room name or code
+        in: query
+        name: q
+        type: string
+      - description: Exact location type
+        in: query
+        name: location_type
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/room.Result'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/room.errorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/room.errorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/room.errorResponse'
+      security:
+      - CookieAuth: []
+      summary: Search rooms
+      tags:
+      - rooms
   /auth/google/callback:
     get:
       description: Redirects to FRONTEND_URL on success or /login?auth_error=code

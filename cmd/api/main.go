@@ -17,6 +17,7 @@ import (
 	httpadapter "github.com/MadManJJ/room-reservation-api/internal/adapter/primary/http"
 	httpauth "github.com/MadManJJ/room-reservation-api/internal/adapter/primary/http/auth"
 	"github.com/MadManJJ/room-reservation-api/internal/adapter/primary/http/health"
+	httproom "github.com/MadManJJ/room-reservation-api/internal/adapter/primary/http/room"
 	httpsheetbooking "github.com/MadManJJ/room-reservation-api/internal/adapter/primary/http/sheetbooking"
 	"github.com/MadManJJ/room-reservation-api/internal/adapter/secondary/infrastructure/database"
 	"github.com/MadManJJ/room-reservation-api/internal/adapter/secondary/infrastructure/googlesheets"
@@ -24,6 +25,7 @@ import (
 	"github.com/MadManJJ/room-reservation-api/internal/adapter/secondary/repository/postgres"
 	"github.com/MadManJJ/room-reservation-api/internal/config"
 	"github.com/MadManJJ/room-reservation-api/internal/core/domain/auth"
+	"github.com/MadManJJ/room-reservation-api/internal/core/domain/room"
 	"github.com/MadManJJ/room-reservation-api/internal/core/domain/sheetbooking"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -67,6 +69,7 @@ func run() error {
 	healthHandler := health.New(pinger, logger)
 	var authHandler *httpauth.Handler
 	var googleAuth *httpauth.GoogleHandler
+	var roomHandler *httproom.Handler
 	if c.AuthEnabled {
 		tokens, err := token.New(c.JWTSecret)
 		if err != nil {
@@ -74,6 +77,7 @@ func run() error {
 		}
 		authService := auth.New(postgres.NewUsers(pool), tokens, c.GoogleAllowedDomain, c.GoogleAllowedSuffix)
 		authHandler = httpauth.New(authService, logger, strings.HasPrefix(c.GoogleRedirectURL, "https://"), c.AuthCookieSameSite)
+		roomHandler = httproom.New(room.New(postgres.NewRooms(pool)), logger)
 		if c.GoogleClientID != "" {
 			googleAuth, err = httpauth.NewGoogle(ctx, authService, postgres.NewOAuthStates(pool), logger, c.GoogleClientID, c.GoogleClientSecret, c.GoogleRedirectURL, c.FrontendURL, c.GoogleAllowedDomain, c.AuthCookieSameSite)
 			if err != nil {
@@ -102,6 +106,7 @@ func run() error {
 		Auth:              authHandler,
 		GoogleAuth:        googleAuth,
 		Health:            healthHandler,
+		Rooms:             roomHandler,
 		SheetBookings:     httpsheetbooking.New(sheetbooking.New(sheetReader, rooms), logger),
 		Logger:            logger,
 		AppEnv:            c.AppEnv,
