@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -89,9 +90,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	var rooms map[string][]string
-	if err := json.Unmarshal(mapping, &rooms); err != nil {
-		return err
+	rooms, err := roomNames(mapping)
+	if err != nil {
+		return fmt.Errorf("decode rooms.json: %w", err)
 	}
 	sheetReader, err := googlesheets.New(ctx, c.SpreadsheetID, c.SheetRange)
 	if err != nil {
@@ -140,4 +141,23 @@ func run() error {
 		logger.Info("HTTP server stopped")
 		return nil
 	}
+}
+
+// roomNames keeps only the room names per building, which the Sheets endpoints need.
+func roomNames(data []byte) (map[string][]string, error) {
+	var catalog map[string][]struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(data, &catalog); err != nil {
+		return nil, err
+	}
+	rooms := make(map[string][]string, len(catalog))
+	for building, entries := range catalog {
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			names = append(names, entry.Name)
+		}
+		rooms[building] = names
+	}
+	return rooms, nil
 }
