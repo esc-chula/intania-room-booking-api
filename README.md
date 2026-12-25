@@ -44,6 +44,38 @@ You need Go 1.26.8, Make, Docker Compose, the Google Cloud CLI, a Google Cloud p
 
    `make run` loads `.env`. If you use `go run ./cmd/api` directly, export those variables yourself. The default address is `http://localhost:8080`.
 
+## Tests and CI
+
+Run the same checks as CI from the repository root:
+
+```sh
+make tools
+make check
+go build ./...
+python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+make smoke
+make smoke-container
+```
+
+`make check` stays database-free. To run the PostgreSQL repository and migration tests, set `TEST_DATABASE_URL` to a disposable PostgreSQL 18 database and run `make test-integration`. This target fails if the variable is missing or the database cannot be reached, and disables Go's test-result cache. The tests use temporary schemas and clean them up afterward. Ordinary `make test` skips those tests when `TEST_DATABASE_URL` is unset.
+
+Both smoke targets need Docker and the pinned Goose binary installed by `make tools`. Each run creates its own PostgreSQL 18 container, network, temporary files, and synthetic credentials, and removes them afterward. They do not load `.env`, use the development database, or require Google/GCP credentials. `make smoke` builds and starts the executable; `make smoke-container` builds the production `linux/amd64` image and runs its normal entrypoint as its non-root user. Set `SMOKE_IMAGE` to change the local image tag (default `room-api:smoke`).
+
+The smoke checks apply all migrations through Goose twice, preview/import/reimport the actual `rooms.json`, and verify catalog data and idempotence. They check probe status, JSON, and cache headers; authenticated profile and room responses; an approved room booking and opening override; database outage/recovery; production Swagger being unavailable; and graceful SIGTERM shutdown. The binary also runs without PostgreSQL to check the documented 503 behavior on protected routes. A malformed catalog must fail startup and the readiness check.
+
+The API always constructs a Google Sheets client at startup. Smoke checks supply synthetic ADC and dummy Sheets settings and block accidental remote HTTP requests with a dead proxy. They do not exercise live Google OAuth or Sheets access. Process exits, failed assertions, startup deadlines, and forced shutdowns fail the target; failures include application and database logs without cookies or tokens.
+
+GitHub Actions runs these jobs on pull requests to `main` and pushes to `main`:
+
+| Required check | Coverage |
+| --- | --- |
+| `test` | Formatting, vet, unit tests, builds, Swagger drift, Python workflow checks. |
+| `database` | Existing PostgreSQL 18 repository and migration tests with `TEST_DATABASE_URL` set. |
+| `runtime (binary)` | Real executable, migrations, import, HTTP, outage/recovery, shutdown. |
+| `runtime (container)` | Production Docker image with the same runtime checks. |
+
+Configure the repository's branch protection or ruleset to require all four checks on `main`. These settings live in GitHub and are not configured by the workflow file. The main-only `publish` job depends on all checks and downloads the image that passed the container job, then tags and pushes that same image without rebuilding it. Failed runtime logs are retained as artifacts for seven days; the tested image artifact is retained for one day. The existing release workflow continues to require a successful main CI run for the selected commit.
+
 ## Import the project catalog
 
 After `make migrate-up`, preview and import the catalog in `projects.json` using the exported `DATABASE_URL` or the value in `.env`.

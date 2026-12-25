@@ -9,6 +9,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -19,21 +20,96 @@ jobs:
       - run: make check
       - run: go build ./...
       - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U ci -d ci"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/ci?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: make test-integration
+      - name: PostgreSQL logs on failure
+        if: failure()
+        run: docker logs '${{ job.services.postgres.id }}'
+  runtime:
+    name: runtime (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: binary
+            target: smoke
+          - mode: container
+            target: smoke-container
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: make tools
+      - name: Run runtime checks
+        shell: bash
+        run: make '${{ matrix.target }}' SMOKE_IMAGE=room-api:ci 2>&1 | tee "$RUNNER_TEMP/runtime.log"
+      - name: Save tested image
+        if: matrix.mode == 'container' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker save room-api:ci -o "$RUNNER_TEMP/tested-image.tar"
+      - uses: actions/upload-artifact@v4
+        if: matrix.mode == 'container' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: tested-image
+          path: ${{ runner.temp }}/tested-image.tar
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: runtime-${{ matrix.mode }}-logs
+          path: ${{ runner.temp }}/runtime.log
+          retention-days: 7
   publish:
-    needs: test
+    needs: [test, database, runtime]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image
+          path: ${{ runner.temp }}
+      - name: Load tested image
+        run: docker load -i "$RUNNER_TEMP/tested-image.tar"
       - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_PUBLISH_SA }}
       - uses: google-github-actions/setup-gcloud@v3
-      - name: Build and push image
+      - name: Push tested image
         env:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           REGION: ${{ vars.GCP_REGION }}
@@ -43,5 +119,5 @@ jobs:
           : "${PROJECT_ID:?}" "${REGION:?}" "${REPOSITORY:?}"
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           image="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/api:${GITHUB_SHA}"
-          docker build --platform linux/amd64 -t "$image" .
+          docker tag room-api:ci "$image"
           docker push "$image"

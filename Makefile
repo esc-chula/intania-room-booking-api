@@ -5,7 +5,9 @@ SWAG := $(TOOLS_DIR)/swag
 GOOSE := $(TOOLS_DIR)/goose
 SWAG_ARGS := -g main.go -d ./cmd/api,./internal/adapter/primary/http,./internal/core/domain/auth,./internal/core/domain/user,./internal/core/domain/room,./internal/core/domain/sheetbooking --parseInternal
 
-.PHONY: db-up db-down migrate-up migrate-down bootstrap-admin bootstrap-os import-rooms import-location-requests import-projects run fmt fmt-check vet test build tools swagger swagger-check check
+.PHONY: db-up db-down migrate-up migrate-down bootstrap-admin bootstrap-os import-rooms import-location-requests import-projects run fmt fmt-check vet test test-integration smoke smoke-container build tools swagger swagger-check check
+
+SMOKE_IMAGE ?= room-api:smoke
 
 db-up:
 	docker compose up -d --wait db
@@ -55,6 +57,18 @@ vet:
 
 test:
 	go test ./...
+
+test-integration:
+	@test -n "$${TEST_DATABASE_URL:-}" || { echo 'Set TEST_DATABASE_URL to a disposable PostgreSQL 18 database.' >&2; exit 1; }
+	go test -count=1 -timeout=5m ./internal/adapter/secondary/repository/postgres
+
+# Smoke checks create and remove their own PostgreSQL container and network.
+smoke:
+	go run ./cmd/smoke
+
+smoke-container:
+	docker build --platform linux/amd64 -t "$(SMOKE_IMAGE)" .
+	go run ./cmd/smoke -image "$(SMOKE_IMAGE)"
 
 build:
 	go build ./cmd/api

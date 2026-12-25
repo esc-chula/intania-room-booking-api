@@ -80,12 +80,15 @@ The process runs without PostgreSQL, but the Sheets endpoints return 503 because
 | `make run` | Source and export `.env`, then run `go run ./cmd/api`. |
 | `make fmt` / `make fmt-check` | Apply or check gofmt formatting. |
 | `make vet` / `make test` | Run `go vet ./...` / `go test ./...`. |
+| `make test-integration` | Run PostgreSQL repository/migration tests without cached results; requires `TEST_DATABASE_URL`. |
+| `make smoke` | Build/run the API with disposable PostgreSQL, real migrations/catalog imports, HTTP checks, outage/recovery, and shutdown. |
+| `make smoke-container` | Build/run the production image with the shared runtime checks; requires Docker. |
 | `make build` | Build the API executable. |
 | `go build ./...` | Build all packages, as CI also does. |
 | `make swagger` / `make swagger-check` | Regenerate docs or check for generated-document drift. |
 | `make check` | Run formatting, vet, tests, API build, and Swagger drift checks. |
 
-Run `make tools` before Swagger checks. CI runs `make check` and `go build ./...` without PostgreSQL.
+Run `make tools` before Swagger or smoke checks. CI keeps a database-free quality job running `make check`, `go build ./...`, and Python workflow tests. Separate required jobs run PostgreSQL 18 integration tests and binary/container smoke checks on PRs and main pushes. Smoke checks own disposable Docker resources, use synthetic credentials without loading `.env`, and never use live Google services. Publish depends on all jobs and pushes the image that passed the container checks. See `README.md` for commands and the four required GitHub check names; branch protection must require them separately.
 
 Run the room import before importing location requests. All import commands accept `DRY_RUN=1`. They use the current schema, and the request import uses a stable per-tab Sheet request number to skip previously imported rows. Legacy approvals keep their source status and any room/time overlaps are reported. See `README.md` for the command sequence and credentials.
 
@@ -101,7 +104,7 @@ Use standard `testing` and `net/http/httptest`; no heavy test framework is requi
 - HTTP handlers: `httptest` checks for status codes, response contracts, validation, and service error translation.
 - Repositories: real PostgreSQL integration tests for handwritten SQL and constraints. User repository tests opt in with `TEST_DATABASE_URL` and use temporary schemas. Transactions and concurrent approvals need integration tests as those features arrive; preserve database-free unit checks.
 
-No numeric coverage threshold is configured. Run relevant focused tests while developing and `make check` before review. Smoke tests supplement automated tests:
+No numeric coverage threshold is configured. Run relevant focused tests while developing and `make check` before review. For CI/runtime changes, also run `make test-integration` with a disposable database, `make smoke`, and `make smoke-container`. The smoke runner is in `cmd/smoke`; its commands and assertions must fail closed when prerequisites or expected responses are missing. Manual probes supplement automated tests:
 
 ```sh
 curl -i http://localhost:8080/health
