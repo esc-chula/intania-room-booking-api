@@ -34,6 +34,7 @@ bootstrap-os:
 import-rooms import-location-requests import-projects:
 	@set -eu; set --; \
 		if [ "$${DRY_RUN+x}" ]; then set -- "$$@" "DRY_RUN=$$DRY_RUN"; fi; \
+		if [ "$${FROM_TODAY+x}" ]; then set -- "$$@" "FROM_TODAY=$$FROM_TODAY"; fi; \
 		if [ "$${GOOGLE_SPREADSHEET_ID+x}" ]; then set -- "$$@" "GOOGLE_SPREADSHEET_ID=$$GOOGLE_SPREADSHEET_ID"; fi; \
 		if [ "$${GOOGLE_SHEET_RANGE+x}" ]; then set -- "$$@" "GOOGLE_SHEET_RANGE=$$GOOGLE_SHEET_RANGE"; fi; \
 		if [ -z "$${DATABASE_URL:-}" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; \

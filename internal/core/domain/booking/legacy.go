@@ -9,9 +9,10 @@ type LegacyLocationTab struct {
 }
 
 type LegacyLocationRow struct {
-	Number  int
-	Request LegacyLocation
-	Problem string
+	Number    int
+	Request   LegacyLocation
+	Problem   string
+	StartDate time.Time
 }
 
 type LegacyLocation struct {

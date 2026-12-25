@@ -55,6 +55,9 @@ func TestParseLocationRows(t *testing.T) {
 	if err != nil || tab.Timeline != 1 || len(tab.Rows) != 4 {
 		t.Fatalf("unexpected parse result: %+v, %v", tab, err)
 	}
+	if got := tab.Rows[2].StartDate.Format("2006-01-02 -0700"); got != "2026-11-02 +0700" {
+		t.Fatalf("weekly row start date = %s", got)
+	}
 	for i, want := range []struct {
 		kind, status string
 		days         []string

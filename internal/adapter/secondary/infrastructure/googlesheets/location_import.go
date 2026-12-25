@@ -137,6 +137,7 @@ func parseLocationRows(spreadsheetID string, gid int64, studentSuffix string, ro
 			continue
 		}
 		entry := booking.LegacyLocationRow{Number: header + i + 2}
+		entry.StartDate, _ = parseLegacyTime(legacyText(cell(row, 15)), zone, "2/1/2006", "2006-01-02")
 		key := strings.TrimLeft(number, "0")
 		if key == "" || !digits.MatchString(number) {
 			entry.Problem = "missing or invalid request number (A)"
