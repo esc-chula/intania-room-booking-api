@@ -162,6 +162,7 @@
         }
       }
     },
+    {"name": "Studio", "floor": 2, "access": {"USER_B": {"hours": {"weekdays": ["08:00", "20:00"]}}}},
     {"name": "301", "floor": 3, "access": {"USER_B": {"hours": {"weekdays": ["08:00", "20:00"]}}}},
     {"name": "302", "floor": 3, "access": {"USER_B": {"hours": {"weekdays": ["08:00", "20:00"]}}}},
     {"name": "303", "floor": 3, "access": {"USER_B": {"hours": {"weekdays": ["08:00", "20:00"]}}}},
