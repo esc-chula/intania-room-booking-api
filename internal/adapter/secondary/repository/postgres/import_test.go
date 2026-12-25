@@ -186,7 +186,8 @@ func TestLocationImportIntegration(t *testing.T) {
 	a := createRow(2, "6800000121", "APPROVED", start)
 	a.Request.BookingType = "CONTINUOUS_DAYS"
 	a.Request.Slots = append(a.Request.Slots, booking.LegacySlot{Start: start.AddDate(0, 0, 1), End: start.AddDate(0, 0, 1).Add(time.Hour)})
-	a.Request.SubmittedAt, a.Request.Equipment, a.Request.Purpose, a.Request.Remark = &start, []string{"Screen"}, "Practice", "Open doors"
+	a.Request.SubmittedAt, a.Request.Equipment = &start, []string{"Screen"}
+	a.Request.Purpose, a.Request.Remark, a.Request.OccurrenceRemark = "Practice", "Open doors", "Use the side entrance"
 	a.Request.ProjectCode, a.Request.ProjectName = "P1", "Project A"
 	b := createRow(3, "6800000221", "APPROVED", start.Add(30*time.Minute))
 	b.Request.Email = ""
@@ -210,14 +211,17 @@ func TestLocationImportIntegration(t *testing.T) {
 	assertImportCount(t, pool, `SELECT count(*) FROM users WHERE role = 'USER_A' AND active AND email = '6800000221@student.chula.ac.th' AND first_name IS NULL`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM users WHERE role = 'ADMIN' AND NOT active AND email = 'existing@example.com' AND first_name = 'Existing'`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM requests r JOIN users u ON u.id = r.requester_id
+		JOIN location_requests l ON l.request_id = r.id
 		WHERE u.student_id = '6800000121' AND r.status = 'APPROVED' AND r.request_type = 'LOCATION'
 		AND r.contact_email = 'contact@example.com' AND r.project_code = 'P1' AND r.project_name = 'Project A'
-		AND r.purpose = 'Practice' AND r.organization_type IS NULL AND r.attendee_count IS NULL
+		AND l.purpose = 'Practice' AND l.remark = 'Open doors' AND NOT l.requests_extended_hours AND l.extended_hours_remark IS NULL
+		AND r.organization_type IS NULL AND r.attendee_count IS NULL
 		AND r.submitted_at = '2026-11-02 01:00:00+00'`, 1)
-	assertImportCount(t, pool, `SELECT count(*) FROM requests r WHERE r.status = 'APPROVED' AND r.contact_email = ''
-		AND r.purpose IS NULL AND r.submitted_at = r.created_at`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM requests r JOIN location_requests l ON l.request_id = r.id
+		WHERE r.status = 'APPROVED' AND r.contact_email = '' AND r.submitted_at = r.created_at
+		AND l.purpose IS NULL AND l.remark IS NULL AND NOT l.requests_extended_hours AND l.extended_hours_remark IS NULL`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences o JOIN location_requests l ON l.request_id = o.location_request_id
-		WHERE l.booking_type = 'CONTINUOUS_DAYS' AND o.remark = 'Open doors'
+		WHERE l.booking_type = 'CONTINUOUS_DAYS' AND o.remark = 'Use the side entrance'
 		AND o.requested_equipment = ARRAY['Screen'] AND o.attendee_count IS NULL`, 2)
 	assertImportCount(t, pool, `SELECT count(*) FROM requests WHERE status = 'APPROVED'`, 2)
 
@@ -235,7 +239,7 @@ func TestLocationImportIntegration(t *testing.T) {
 
 	execSQL(t, pool, `ALTER TABLE location_request_occurrences ADD CHECK (remark <> 'reject this occurrence')`)
 	bad := createRow(8, "6800000521", "APPROVED", start)
-	bad.Request.Remark = "reject this occurrence"
+	bad.Request.OccurrenceRemark = "reject this occurrence"
 	if _, err := ImportLocations(ctx, pool, booking.LegacyLocationTab{Rows: []booking.LegacyLocationRow{bad}}, domain, false); err == nil {
 		t.Fatal("an occurrence write failure should abort the import")
 	}

@@ -19,6 +19,7 @@ const buildingCodeMigration = "00009_drop_building_code.sql"
 const roomRuleRoleMigration = "00010_drop_room_rule_role.sql"
 const externalIdentitiesMigration = "00011_drop_external_identities.sql"
 const sharedRequestDetailsMigration = "00012_share_request_details.sql"
+const locationRemarksMigration = "00013_move_request_purpose_and_add_location_remarks.sql"
 
 const (
 	migrationUserID      = "11111111-1111-4111-8111-111111111111"
@@ -504,6 +505,63 @@ func TestSharedRequestDetailsUpgradeAndRollback(t *testing.T) {
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences WHERE attendee_count = 21`, 1)
 }
 
+func TestLocationRemarksUpgradeAndRollback(t *testing.T) {
+	pool := testPoolAtVersion(t, 12)
+	seedMigrationResources(t, pool)
+	const parkingID = "77777777-7777-4777-8777-777777777777"
+	const otherID = "88888888-8888-4888-8888-888888888888"
+	execSQL(t, pool, insertRequestSQL, migrationRequestID, migrationUserID, "LOCATION", "APPROVED")
+	execSQL(t, pool, insertRequestSQL, parkingID, migrationUserID, "PARKING", "PENDING")
+	execSQL(t, pool, insertRequestSQL, otherID, migrationUserID, "OTHER", nil)
+	execSQL(t, pool, `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'ONE_DAY')`, migrationRequestID)
+	execSQL(t, pool, `INSERT INTO parking_areas (id, name) VALUES ($1, 'Parking area')`, migrationRoomID)
+	execSQL(t, pool, `INSERT INTO parking_requests (request_id, parking_area_id, license_plate, entry_at, exit_at)
+		VALUES ($1, $2, 'AA 1', now(), now() + interval '1 hour')`, parkingID, migrationRoomID)
+	execSQL(t, pool, `INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at, remark)
+		VALUES (gen_random_uuid(), $1, $2, now(), now() + interval '1 hour', E'Old AC\nOld AD')`, migrationRequestID, migrationRoomID)
+	execSQL(t, pool, `UPDATE requests SET purpose = 'Room purpose', organization_type = 'PROJECT', attendee_count = 21 WHERE id = $1`, migrationRequestID)
+	execSQL(t, pool, `UPDATE requests SET purpose = 'Parking purpose' WHERE id = $1`, parkingID)
+	execSQL(t, pool, `UPDATE requests SET purpose = 'Unmapped purpose' WHERE id = $1`, otherID)
+
+	before := schemaDefinition(t, pool)
+	if err := applyMigration(t, pool, locationRemarksMigration, "Up"); err == nil || !strings.Contains(err.Error(), "requires a matching") {
+		t.Fatalf("expected upgrade to protect an unmapped purpose, got %v", err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM requests WHERE purpose = 'Unmapped purpose'`, 1)
+	execSQL(t, pool, `UPDATE requests SET purpose = NULL WHERE id = $1`, otherID)
+	if err := applyMigration(t, pool, locationRemarksMigration, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	wantSQLError(t, pool, "42703", `SELECT purpose FROM requests`)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_requests WHERE purpose = 'Room purpose'
+		AND NOT requests_extended_hours AND extended_hours_remark IS NULL AND remark IS NULL`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM parking_requests WHERE purpose = 'Parking purpose'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences WHERE remark = E'Old AC\nOld AD'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM requests WHERE organization_type = 'PROJECT' AND attendee_count = 21`, 1)
+
+	execSQL(t, pool, `UPDATE location_requests SET remark = 'General remark'`)
+	for _, remark := range []any{nil, "", " \t\r\n"} {
+		wantSQLError(t, pool, "23514", `UPDATE location_requests SET requests_extended_hours = true, extended_hours_remark = $1`, remark)
+	}
+	if err := applyMigration(t, pool, locationRemarksMigration, "Down"); err == nil || !strings.Contains(err.Error(), "would discard") {
+		t.Fatalf("expected rollback to protect a general remark, got %v", err)
+	}
+	execSQL(t, pool, `UPDATE location_requests SET remark = NULL, requests_extended_hours = true,
+		extended_hours_remark = 'เก็บอุปกรณ์เสร็จเวลา 20:30'`)
+	if err := applyMigration(t, pool, locationRemarksMigration, "Down"); err == nil || !strings.Contains(err.Error(), "would discard") {
+		t.Fatalf("expected rollback to protect an extended-hours remark, got %v", err)
+	}
+	execSQL(t, pool, `UPDATE location_requests SET requests_extended_hours = false, extended_hours_remark = NULL`)
+	if err := applyMigration(t, pool, locationRemarksMigration, "Down"); err != nil {
+		t.Fatal(err)
+	}
+	if schemaDefinition(t, pool) != before {
+		t.Fatal("rollback did not restore the version 00012 schema")
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM requests WHERE (request_type = 'LOCATION' AND purpose = 'Room purpose')
+		OR (request_type = 'PARKING' AND purpose = 'Parking purpose') OR (request_type = 'OTHER' AND purpose IS NULL)`, 3)
+}
+
 func TestSharedRequestDetailsAllTypes(t *testing.T) {
 	pool := testPool(t)
 	seedMigrationResources(t, pool)
@@ -520,12 +578,12 @@ func TestSharedRequestDetailsAllTypes(t *testing.T) {
 	} {
 		t.Run(tc.requestType, func(t *testing.T) {
 			execSQL(t, pool, insertRequestSQL, migrationRequestID, migrationUserID, tc.requestType, tc.status)
-			execSQL(t, pool, `UPDATE requests SET organization_type = $1, purpose = 'Activity', attendee_count = $2`, tc.organizationType, tc.attendeeCount)
-			var org, purpose string
+			execSQL(t, pool, `UPDATE requests SET organization_type = $1, attendee_count = $2`, tc.organizationType, tc.attendeeCount)
+			var org string
 			var count int
-			err := pool.QueryRow(context.Background(), `SELECT organization_type, purpose, attendee_count FROM requests`).Scan(&org, &purpose, &count)
-			if err != nil || org != tc.organizationType || purpose != "Activity" || count != tc.attendeeCount {
-				t.Fatalf("shared details = %q, %q, %d (%v)", org, purpose, count, err)
+			err := pool.QueryRow(context.Background(), `SELECT organization_type, attendee_count FROM requests`).Scan(&org, &count)
+			if err != nil || org != tc.organizationType || count != tc.attendeeCount {
+				t.Fatalf("shared details = %q, %d (%v)", org, count, err)
 			}
 			wantSQLError(t, pool, "23514", `UPDATE requests SET organization_type = 'UNKNOWN'`)
 			wantSQLError(t, pool, "23514", `UPDATE requests SET attendee_count = -1`)

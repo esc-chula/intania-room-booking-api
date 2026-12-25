@@ -40,6 +40,7 @@ func locationTestRow(number string) []any {
 
 func TestParseLocationRows(t *testing.T) {
 	single := locationTestRow("001")
+	single[29] = "Use the side entrance"
 	multi := locationTestRow("2")
 	multi[14], multi[16], multi[30] = "ต่อเนื่องหลายวัน / Multi Day", "4/11/2026", "ยกเลิกเอกสาร"
 	weekly := locationTestRow("3")
@@ -83,7 +84,8 @@ func TestParseLocationRows(t *testing.T) {
 	if r.ProjectName != "Project A" || r.ProjectCode != "P1" || r.Title != "Ms." || r.FirstName != "Sample" || r.LastName != "Test Person" ||
 		r.StudentID != "6800000121" || r.Year != 2 || r.Department != "Computer" || r.Group != "A" || r.Phone != "012-345-6789" ||
 		r.Email != "contact@example.com" || r.LineID != "" || r.Room != "ENG 100/Large Meeting Room" || r.Purpose != "Practice" ||
-		r.Remark != "Please open the doors" || !reflect.DeepEqual(r.Equipment, []string{"Speakers", "Screen", "Microphone"}) ||
+		r.Remark != "Please open the doors" || r.OccurrenceRemark != "Use the side entrance" ||
+		!reflect.DeepEqual(r.Equipment, []string{"Speakers", "Screen", "Microphone"}) ||
 		r.SubmittedAt == nil || r.SubmittedAt.Format(time.RFC3339) != "2026-10-31T08:23:40+07:00" {
 		t.Fatalf("wrong column mapping: %+v", r)
 	}

@@ -20,7 +20,7 @@ type LegacyLocation struct {
 	Title, FirstName, LastName, StudentID   string
 	Year                                    int
 	Department, Group, Phone, Email, LineID string
-	Purpose, Remark                         string
+	Purpose, Remark, OccurrenceRemark       string
 	Equipment                               []string
 	SubmittedAt                             *time.Time
 	Slots                                   []LegacySlot

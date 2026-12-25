@@ -126,7 +126,6 @@ Table requests {
   project_id uuid
   project_code varchar
   project_name varchar
-  purpose text
   attendee_count int [note: 'Request-wide headcount. Location occurrences can also hold their own counts.']
 
   contact_title varchar [not null]
@@ -167,6 +166,14 @@ Table location_requests {
   request_id uuid [pk]
 
   booking_type booking_type [not null]
+  purpose text
+  requests_extended_hours boolean [not null, default: false]
+  extended_hours_remark text
+  remark text [note: 'Optional general remark for the location request.']
+
+  checks {
+    `NOT requests_extended_hours OR (extended_hours_remark IS NOT NULL AND extended_hours_remark ~ '[^[:space:]]')` [name: 'location_requests_extended_hours_remark_check']
+  }
 }
 
 Table location_request_occurrences {
@@ -221,6 +228,7 @@ Table parking_requests {
 
   entry_at timestamptz [not null]
   exit_at timestamptz [not null]
+  purpose text
 }
 
 // Traffic route change requests

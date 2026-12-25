@@ -222,7 +222,7 @@ func parseLocationRow(r *booking.LegacyLocation, row []any, rawStatus, studentSu
 	r.ProjectName, r.ProjectCode, r.Title = value(2), value(3), value(4)
 	r.FirstName, r.LastName, _ = strings.Cut(strings.Join(strings.Fields(value(5)), " "), " ")
 	r.Department, r.Group, r.Phone, r.LineID = value(9), value(10), value(11), value(12)
-	r.Purpose, r.Remark = value(19), strings.TrimSpace(remark+"\n"+details)
+	r.Purpose, r.Remark, r.OccurrenceRemark = value(19), remark, details
 	r.Equipment = []string{}
 	for _, item := range strings.FieldsFunc(value(20), func(r rune) bool { return r == ',' || r == '\n' || r == '\r' }) {
 		if item = legacyText(item); item != "" {

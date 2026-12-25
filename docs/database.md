@@ -54,11 +54,19 @@ Migration `00011` drops the unused `external_identities` table and any rows it c
 
 ## Shared request details (migration `00012`)
 
-All five request types can store `organization_type`, `purpose`, and a request-wide `attendee_count` on `requests`. The organization choices are `PROJECT` (โครงการ), `ESC69`, and `CLUB` (ชมรม). A supplied headcount must be nonnegative. All three columns accept NULL for legacy data. Location occurrences retain their own attendee counts.
+Migration `00012` adds nullable `organization_type`, `purpose`, and request-wide `attendee_count` to `requests`. The organization choices are `PROJECT` (โครงการ), `ESC69`, and `CLUB` (ชมรม). A supplied headcount must be nonnegative. Location occurrences retain their own attendee counts.
 
-Up copies existing location and parking purposes into `requests.purpose` and removes both subtype purpose columns. It stops if a stored purpose belongs to a subtype that disagrees with the parent request type. The legacy location importer writes purpose to `requests` and leaves organization and headcount NULL. Apply `00012` before running the updated importer. Down restores location and parking purposes and stops if any organization, request-wide headcount, or purpose without a matching location or parking subtype would be lost.
+Up copies existing location and parking purposes into `requests.purpose` and removes both subtype purpose columns. It stops if a stored purpose belongs to a subtype that disagrees with the parent request type. Down restores location and parking purposes and stops if any organization, request-wide headcount, or purpose without a matching location or parking subtype would be lost.
 
-Future submission must allow `USER_A` to create location requests and `USER_B` to create all five request types. `OS` and `ADMIN` have separate management roles. User B submission requires organization, project name and code, purpose, and headcount. The submission service must verify that the supplied name and code match the same catalog entry, then store its `project_id` and the submitted name and code as snapshots.
+## Subtype purposes and location remarks (migration `00013`)
+
+Migration `00013` moves `requests.purpose` to `location_requests.purpose` and `parking_requests.purpose` and drops the shared column. Up stops if a stored purpose lacks a matching subtype. Each location request has an optional general `remark`. Selecting `requests_extended_hours` requires `extended_hours_remark` to contain at least one non-whitespace character. The selection defaults to false.
+
+Down restores `requests.purpose` and copies values back from the two subtypes. It stops if a rollback would discard a location remark, extended-hours selection, or purpose on a mismatched subtype.
+
+Apply `00013` before running the updated legacy location importer. New imports store column T as location purpose, AC as the general location remark, and AD as the occurrence remark. Previously imported rows keep their combined notes on the occurrences. The importer leaves organization, request-wide headcount, and the extended-hours remark NULL and uses the default extended-hours selection.
+
+Future submission must allow `USER_A` to create location requests and `USER_B` to create all five request types. `OS` and `ADMIN` have separate management roles. User B submission requires organization, project name and code, and headcount. Location and parking submissions also require their subtype purpose. The submission service must verify that the supplied name and code match the same catalog entry, then store its `project_id` and the submitted name and code as snapshots.
 
 ## PostgreSQL integration tests
 
