@@ -137,7 +137,7 @@ Future submission use cases allow `USER_A` to submit location requests and `USER
 
 Occurrences belonging to pending requests may overlap. Conflict becomes authoritative at approval: if an occurrence on another approved request overlaps the same room/time, return HTTP 409. OS must cancel the approved request before replacing it. Keep this policy in the booking service and repository so it can change without scattering rules across handlers.
 
-Availability should expose approved bookings, pending requests, opening hours, and special date overrides. It is informational: seeing an overlap does not itself prevent submission. The planned 14-day advance rule and other detailed policies must follow the current specification; do not invent missing semantics.
+Availability should expose approved bookings, pending requests, opening hours, and special date overrides. It is informational: seeing an overlap does not itself prevent submission. Room search applies 14 days advance notice to USER_A only; USER_B, OS, and ADMIN have no advance notice requirement and their earliest_booking_date is today in Bangkok. Other detailed policies must follow the current specification; do not invent missing semantics.
 
 Important OS actions should append audit history: approval, cancellation of approved requests, room modification/disabling, and rule/opening-hour changes. There is no `REJECTED` status; any future rejection workflow needs an explicit specification. Avoid casual update/delete CRUD for audit logs.
 

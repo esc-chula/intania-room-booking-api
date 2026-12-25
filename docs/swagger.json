@@ -306,7 +306,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "Returns every matching room in the caller's catalog, including booked and unavailable rooms. USER_A and USER_B see their own catalogs; OS and ADMIN preview the USER_B catalog. Send start_at and end_at together to get availability; without them availability is null. Status is AVAILABLE, BOOKED, or UNAVAILABLE. Pending requests appear in intervals but do not block a room. capacity, description, opens_at, closes_at, and reason may be null.",
+                "description": "Returns every matching room in the caller's catalog, including booked and unavailable rooms. USER_A and USER_B see their own catalogs; OS and ADMIN preview the USER_B catalog. Send start_at and end_at together to get availability; without them availability is null. Status is AVAILABLE, BOOKED, or UNAVAILABLE. USER_A requires 14 days advance notice; USER_B, OS, and ADMIN may search availability from today. earliest_booking_date reflects this role policy in Bangkok time. Pending requests appear in intervals but do not block a room. capacity, description, opens_at, closes_at, and reason may be null.",
                 "produces": [
                     "application/json"
                 ],
@@ -317,12 +317,14 @@
                 "parameters": [
                     {
                         "type": "string",
+                        "example": "2027-01-15T10:00:00+07:00",
                         "description": "RFC 3339 start time; requires end_at and the same Bangkok date",
                         "name": "start_at",
                         "in": "query"
                     },
                     {
                         "type": "string",
+                        "example": "2027-01-15T12:00:00+07:00",
                         "description": "RFC 3339 end time; requires start_at and must be later",
                         "name": "end_at",
                         "in": "query"

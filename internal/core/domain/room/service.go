@@ -24,7 +24,11 @@ func New(repository Repository) Service {
 }
 
 func (s *service) Search(ctx context.Context, role string, query Query) (Result, error) {
-	earliest := startOfDay(s.now()).AddDate(0, 0, advanceNoticeDays)
+	role = catalogRole(role)
+	earliest := startOfDay(s.now())
+	if role == user.RoleUserA {
+		earliest = earliest.AddDate(0, 0, advanceNoticeDays)
+	}
 	result := Result{EarliestBookingDate: earliest.Format(time.DateOnly)}
 	var day time.Time
 	if query.Range != nil {
@@ -33,7 +37,6 @@ func (s *service) Search(ctx context.Context, role string, query Query) (Result,
 			return Result{}, ErrInvalidRange
 		}
 	}
-	role = catalogRole(role)
 	rooms, err := s.repository.ListCatalog(ctx, role, query.Filter)
 	if err != nil {
 		return Result{}, err

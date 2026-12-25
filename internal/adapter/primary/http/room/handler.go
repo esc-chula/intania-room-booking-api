@@ -36,12 +36,12 @@ func New(service domainroom.Service, logger *slog.Logger) *Handler {
 
 // Search returns the rooms that the current user may request.
 // @Summary Search rooms
-// @Description Returns every matching room in the caller's catalog, including booked and unavailable rooms. USER_A and USER_B see their own catalogs; OS and ADMIN preview the USER_B catalog. Send start_at and end_at together to get availability; without them availability is null. Status is AVAILABLE, BOOKED, or UNAVAILABLE. Pending requests appear in intervals but do not block a room. capacity, description, opens_at, closes_at, and reason may be null.
+// @Description Returns every matching room in the caller's catalog, including booked and unavailable rooms. USER_A and USER_B see their own catalogs; OS and ADMIN preview the USER_B catalog. Send start_at and end_at together to get availability; without them availability is null. Status is AVAILABLE, BOOKED, or UNAVAILABLE. USER_A requires 14 days advance notice; USER_B, OS, and ADMIN may search availability from today. earliest_booking_date reflects this role policy in Bangkok time. Pending requests appear in intervals but do not block a room. capacity, description, opens_at, closes_at, and reason may be null.
 // @Tags rooms
 // @Produce json
 // @Security CookieAuth
-// @Param start_at query string false "RFC 3339 start time; requires end_at and the same Bangkok date"
-// @Param end_at query string false "RFC 3339 end time; requires start_at and must be later"
+// @Param start_at query string false "RFC 3339 start time; requires end_at and the same Bangkok date" example(2027-01-15T10:00:00+07:00)
+// @Param end_at query string false "RFC 3339 end time; requires start_at and must be later" example(2027-01-15T12:00:00+07:00)
 // @Param building_id query string false "Building UUID"
 // @Param min_capacity query int false "Minimum capacity; excludes rooms without a known capacity"
 // @Param equipment query []string false "Required equipment label; repeat for more items" collectionFormat(multi)

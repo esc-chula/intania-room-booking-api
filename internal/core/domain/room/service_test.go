@@ -68,8 +68,8 @@ func TestAvailability(t *testing.T) {
 		opens, closes    string
 	}{
 		{name: "earliest date with weekday default", date: friday, start: "08:00", end: "20:00", status: StatusAvailable, opens: "08:00", closes: "20:00"},
-		{name: "one day too soon", date: "2027-01-14", start: "10:00", end: "11:00", status: StatusUnavailable, reason: ReasonAdvanceNotice, opens: "08:00", closes: "20:00"},
-		{name: "too soon wins over closed", date: "2027-01-14", start: "10:00", end: "11:00", hours: Hours{Closed: true}, status: StatusUnavailable, reason: ReasonAdvanceNotice},
+		{name: "one day too soon", role: user.RoleUserA, date: "2027-01-14", start: "10:00", end: "11:00", status: StatusUnavailable, reason: ReasonAdvanceNotice, opens: "08:00", closes: "20:00"},
+		{name: "too soon wins over closed", role: user.RoleUserA, date: "2027-01-14", start: "10:00", end: "11:00", hours: Hours{Closed: true}, status: StatusUnavailable, reason: ReasonAdvanceNotice},
 		{name: "closed wins over hours and bookings", date: friday, start: "21:00", end: "22:00", hours: Hours{Closed: true, Override: window(8, 20)}, bookings: []Interval{booking("21:00", "22:00", "APPROVED")}, status: StatusUnavailable, reason: ReasonRoomClosed},
 		{name: "starts before opening", date: friday, start: "07:59", end: "09:00", status: StatusUnavailable, reason: ReasonOutsideHours, opens: "08:00", closes: "20:00"},
 		{name: "ends after weekend default", date: saturday, start: "15:00", end: "16:01", status: StatusUnavailable, reason: ReasonOutsideHours, opens: "08:00", closes: "16:00"},
@@ -91,7 +91,11 @@ func TestAvailability(t *testing.T) {
 			repo := &fakeRepository{rooms: []Room{{ID: "room"}}, hours: map[string]Hours{"room": tc.hours}, intervals: map[string][]Interval{"room": tc.bookings}}
 			result, err := testService(t, repo).Search(context.Background(), role, Query{Range: &TimeRange{
 				Start: at(t, tc.date+"T"+tc.start+":00+07:00"), End: at(t, tc.date+"T"+tc.end+":00+07:00")}})
-			if err != nil || result.EarliestBookingDate != friday || len(result.Items) != 1 {
+			earliest := "2027-01-01"
+			if role == user.RoleUserA {
+				earliest = friday
+			}
+			if err != nil || result.EarliestBookingDate != earliest || len(result.Items) != 1 {
 				t.Fatalf("search: %+v %v", result, err)
 			}
 			got := result.Items[0].Availability
@@ -170,5 +174,35 @@ func TestCatalogWithoutRange(t *testing.T) {
 	failure := errors.New("database unavailable")
 	if _, err := testService(t, &fakeRepository{err: failure}).Search(context.Background(), user.RoleUserA, Query{}); !errors.Is(err, failure) {
 		t.Fatalf("repository error = %v", err)
+	}
+}
+
+func TestAdvanceNoticeByRole(t *testing.T) {
+	for _, role := range []string{user.RoleUserA, user.RoleUserB, user.RoleOS, user.RoleAdmin} {
+		for _, date := range []string{"2027-01-01", "2027-01-14", "2027-01-15"} {
+			t.Run(role+"/"+date, func(t *testing.T) {
+				repo := &fakeRepository{rooms: []Room{{ID: "room"}}}
+				result, err := testService(t, repo).Search(context.Background(), role, Query{Range: &TimeRange{
+					Start: at(t, date+"T10:00:00+07:00"), End: at(t, date+"T11:00:00+07:00"),
+				}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				earliest, status := "2027-01-01", StatusAvailable
+				if role == user.RoleUserA {
+					earliest = "2027-01-15"
+					if date < earliest {
+						status = StatusUnavailable
+					}
+				}
+				got := result.Items[0].Availability
+				if result.EarliestBookingDate != earliest || got.Status != status {
+					t.Fatalf("earliest=%s availability=%+v", result.EarliestBookingDate, got)
+				}
+				if status == StatusUnavailable && (got.Reason == nil || *got.Reason != ReasonAdvanceNotice) {
+					t.Fatalf("reason=%v", got.Reason)
+				}
+			})
+		}
 	}
 }
