@@ -1,6 +1,8 @@
-# Make submitted requests available to OS
+# Let OS view submitted requests
 
-**Linear parent** ESC3-16 · US1-9 POST Form to OS
+**Linear parent** ESC3-16 · US1-9 POST Form to OS, if Epic 1 owns the read
+
+When a student submits an equipment request for two microphones, the submission endpoint saves it. This task gives the OS screen a protected way to list that request and open its details, including the item, quantity, status, and contact information needed for follow-up.
 
 ## Dependencies and starting point
 
@@ -12,7 +14,7 @@ OS can access the legacy Sheets endpoints. Those endpoints do not expose the nat
 
 ## Scope
 
-Confirm the interface OS will use to receive native requests. If Epic 3 provides the required native read in time, coordinate with its owner on the response and release order. Otherwise agree on a minimal OS-only read, such as a paginated `GET /api/v1/admin/requests` with request details available through the agreed contract. OS uses non-location requests for manual follow-up.
+If Epic 3 delivers the needed list and detail access in time for Epic 1, use that API and link its issue as a dependency. If Epic 1 owns the read, add the smallest OS-protected API the screen needs, such as a paginated `GET /api/v1/admin/requests` with request details available through the agreed contract.
 
 ## Acceptance criteria
 

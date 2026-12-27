@@ -1,6 +1,8 @@
-# Finish room search and availability
+# Include imported weekly bookings in room availability
 
-**Linear stories** ESC3-12 · Room Filter and Search, ESC3-17 · Location Status
+**Linear parent** ESC3-17 · Location Status
+
+`GET /api/v1/rooms` already supports the backend search and filters for ESC3-12, including availability for dated bookings. See the [room search handoff](epic-1-room-search-and-profile-api.md).
 
 ## Dependencies and starting point
 
@@ -8,12 +10,9 @@ Start with `GET /api/v1/rooms` and the existing catalog. For imported weekly rul
 
 ## Scope
 
-Check the form against the existing building, capacity, equipment, name, and time filters. The frontend can use `availability.status = AVAILABLE` to show selectable options. Correct the earlier handoff to reflect the 14-day lead time for User A and Bangkok today for User B, OS, and ADMIN. Reintroducing room type or exposing disabled or inaccessible rooms requires an agreed catalog or visibility change. See the [room search handoff](epic-1-room-search-and-profile-api.md).
-
-Room search reads dated occurrences today. Add imported weekly rules that apply to the selected Bangkok date and merge them into the existing interval response. Use each rule's start date, weekday, local times, and parent request status. Return only times and status for booked intervals. See the [room repository](../internal/adapter/secondary/repository/postgres/room.go) and [weekly rule notes](database.md#open-ended-weekly-location-requests-migration-00014).
+Add imported open-ended weekly rules to room availability. For example, an approved weekly Monday booking from 10:00 to 12:00 should mark an otherwise selectable Monday slot at 11:00 as `BOOKED`. The current query reads only dated occurrences and can show that slot as `AVAILABLE`. Merge applicable weekly rules into the existing response using their start date, weekday, Bangkok times, and parent request status. Return only times and status for booked intervals. See the [room repository](../internal/adapter/secondary/repository/postgres/room.go) and [weekly rule notes](database.md#open-ended-weekly-location-requests-migration-00014).
 
 ## Acceptance criteria
 
-- Confirm the supported frontend filters and document remaining product decisions. Check search by room or building name, repeatable equipment, unknown capacity, empty results, and catalog-only requests.
 - Match imported rules on eligible dates in Bangkok and skip dates before the effective start or on other weekdays. An approved overlap marks an otherwise selectable range `BOOKED`. Pending intervals stay visible while the range remains selectable. Cancelled intervals are omitted. Adjacent intervals do not overlap.
 - Verify dated and weekly intervals are merged and sorted. Test with PostgreSQL, including a timestamp that converts to a different calendar date in Bangkok. Update the API documentation and document the required database read grant.

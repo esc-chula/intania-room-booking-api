@@ -1,20 +1,20 @@
 # Epic 1 backend issue plan
 
-Epic 1 (ESC3-1) covers the booking request page. The backend already provides cookie authentication, requester profiles, room search, and the request tables. The five assignments below cover the remaining work. See the [existing API handoff](epic-1-room-search-and-profile-api.md) and [database notes](database.md).
+Epic 1 (ESC3-1) covers the booking request page. The backend already provides cookie authentication, requester profiles, room search, and the request tables. Add the four implementation sub-issues below, plus the OS read if Epic 1 needs to deliver it. See the [existing API handoff](epic-1-room-search-and-profile-api.md) and [database notes](database.md).
 
 ## Assignments and dependencies
 
-Each linked document is one assignment. The Linear IDs show which existing stories it covers. For example, ESC3-8's remaining backend work is the [requester permission check in Create location requests](epic-1-esc3-16-submit-requests.md#requester-permissions).
+Create each sub-issue under the listed Linear parent. Add Related links for the other stories it covers. For example, ESC3-8's remaining backend work is the [requester permission check in Create location requests](epic-1-esc3-16-submit-requests.md#requester-permissions).
 
-| Assignment document | Existing Linear stories covered | Dependencies and starting point |
-| --- | --- | --- |
-| [Create location requests](epic-1-esc3-16-submit-requests.md) | ESC3-8, ESC3-10, ESC3-11, ESC3-13, ESC3-16 | Start the shared POST and transaction using existing auth and schema. Own permissions, contact snapshots, and location rules. User B submission requires project validation. |
-| [Create non-location requests](epic-1-esc3-9-non-location-forms.md) | ESC3-9, ESC3-16 | Start confirming fields and catalog choices now. Depends on the shared POST and transaction for integration, and on User B project validation before release. |
-| [Look up and validate projects](epic-1-esc3-15-project-validation.md) | ESC3-15 | Start lookup against the imported catalog. Both submission paths use the same User B project check. |
-| [Finish room search and availability](epic-1-esc3-12-room-search.md) | ESC3-12, ESC3-17 | Start with the existing room endpoint and imported weekly rules. |
-| [Make submitted requests available to OS](epic-1-esc3-16-os-intake.md) | ESC3-16 | Agree on the read contract early. Verify with records from both submission paths. If Epic 3 owns the read, depend on its delivery. |
+| Linear sub-issue | Create under | Related stories | Dependency |
+| --- | --- | --- | --- |
+| [Create location requests](epic-1-esc3-16-submit-requests.md) | ESC3-16 | ESC3-8, ESC3-10, ESC3-11, ESC3-13 | Own the shared POST and transaction. User B submission requires project validation. |
+| [Create non-location requests](epic-1-esc3-9-non-location-forms.md) | ESC3-9 | ESC3-16 | Use the shared POST and transaction, and the User B project check. |
+| [Look up and validate projects](epic-1-esc3-15-project-validation.md) | ESC3-15 | | Start lookup against the imported catalog. Both submission paths use the same User B project check. |
+| [Include imported weekly bookings in room availability](epic-1-esc3-12-room-search.md) | ESC3-17 | | Extend the existing room endpoint to read imported open-ended weekly rules. |
+| [Let OS view submitted requests](epic-1-esc3-16-os-intake.md) | ESC3-16, if Epic 1 owns the read | | Verify with records from both submission paths. If Epic 3 delivers the read for Epic 1, link that issue as a dependency. |
 
-Agree on the shared POST contract first so both submission owners can work in parallel. Project lookup and room availability can start independently. Verify the OS handoff after both submission paths can create records.
+The backend search and filters for ESC3-12 are implemented. Agree on the shared POST contract first so both submission owners can work in parallel. Project lookup and weekly availability can start independently. Verify the OS handoff after both submission paths can create records.
 
 ## Overlap and cancellation decision
 

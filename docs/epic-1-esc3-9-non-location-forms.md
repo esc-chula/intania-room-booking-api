@@ -1,6 +1,8 @@
 # Create non-location requests
 
-**Linear stories** ESC3-9 · Request Booking Form Type, ESC3-16 · POST Form to OS
+**Linear parent** ESC3-9 · Request Booking Form Type
+
+**Related story** ESC3-16 · POST Form to OS
 
 ## Dependencies and starting point
 

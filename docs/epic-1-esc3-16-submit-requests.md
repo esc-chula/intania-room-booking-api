@@ -1,6 +1,8 @@
 # Create location requests
 
-**Linear stories** ESC3-16 · POST Form to OS, ESC3-8 · Form Permissions, ESC3-10 · Requester Information, ESC3-11 · Booking Rules, ESC3-13 · Extended Hours
+**Linear parent** ESC3-16 · POST Form to OS
+
+**Related stories** ESC3-8 · Form Permissions, ESC3-10 · Requester Information, ESC3-11 · Booking Rules, ESC3-13 · Extended Hours
 
 ## Dependencies and starting point
 
