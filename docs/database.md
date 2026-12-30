@@ -72,7 +72,7 @@ Apply `00014` before running the location importer. An open-ended weekly request
 
 The migration creates the rule table without rewriting existing requests. Down requires an empty rule table to avoid discarding schedules.
 
-Future submission must allow `USER_A` to create location requests and `USER_B` to create all five request types. `OS` and `ADMIN` have separate management roles. User B submission requires organization, project name and code, and headcount. Location and parking submissions also require their subtype purpose. The submission service must verify that the supplied name and code match the same catalog entry, then store its `project_id` and the submitted name and code as snapshots.
+Future submission must allow `USER_A` to create location requests and `USER_B` to create all five request types. `OS` and `ADMIN` have separate management roles. User B submission requires organization, project name and code, and headcount. User B location, equipment, and parking submissions also require their subtype purpose. The submission service must verify that the supplied name and code match the same catalog entry, then store its `project_id` and the submitted name and code as snapshots.
 
 ## Room code removal (migration `00015`)
 
@@ -142,6 +142,10 @@ ORDER BY location_request_id, room_id, field;
 ```
 
 Review and preserve any flagged values before retrying. Finish older importer runs and switch to the version that omits the room remark before applying `00018`. That importer works on both versions. Down restores the columns, constraint, and conflict view with the old column defaults. The retained schedule and room values remain available, but Down cannot tell which removed columns originally held copies.
+
+## Equipment purpose and parking remark (migration `00019`)
+
+Migration `00019` adds nullable `equipment_requests.purpose` and `parking_requests.remark` text columns. Existing rows receive NULL in the new columns. Equipment and parking remarks are optional. The future submission service must require a nonblank purpose for new equipment and parking requests. Down stops if either new column contains a saved value.
 
 ## PostgreSQL integration tests
 

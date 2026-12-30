@@ -232,6 +232,7 @@ Table equipment_requests {
   pickup_at timestamptz [not null]
   return_at timestamptz [not null]
   remark text
+  purpose text
 }
 
 Table equipment_request_items {
@@ -256,6 +257,7 @@ Table parking_requests {
   entry_at timestamptz [not null]
   exit_at timestamptz [not null]
   purpose text
+  remark text
 }
 
 // Traffic route change requests

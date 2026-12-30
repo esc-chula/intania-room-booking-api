@@ -593,6 +593,52 @@ func TestLocationRemarksUpgradeAndRollback(t *testing.T) {
 		OR (request_type = 'PARKING' AND purpose = 'Parking purpose') OR (request_type = 'OTHER' AND purpose IS NULL)`, 3)
 }
 
+func TestEquipmentPurposeAndParkingRemarkMigration(t *testing.T) {
+	pool := testPoolAtVersion(t, 18)
+	execSQL(t, pool, `INSERT INTO users (id, role) VALUES ($1, 'USER_B')`, migrationUserID)
+	execSQL(t, pool, insertRequestSQL, migrationRequestID, migrationUserID, "EQUIPMENT", "PENDING")
+	execSQL(t, pool, insertRequestSQL, migrationMissingID, migrationUserID, "PARKING", "APPROVED")
+	execSQL(t, pool, `INSERT INTO equipment_requests (request_id, pickup_at, return_at, remark)
+		VALUES ($1, now(), now() + interval '1 hour', 'Return to storage')`, migrationRequestID)
+	execSQL(t, pool, `INSERT INTO parking_areas (id, name) VALUES ($1, 'Parking area')`, migrationRoomID)
+	execSQL(t, pool, `INSERT INTO parking_requests (request_id, parking_area_id, license_plate, entry_at, exit_at, purpose)
+		VALUES ($1, $2, 'AA 1', now(), now() + interval '1 hour', 'Deliver equipment')`, migrationMissingID, migrationRoomID)
+	before := schemaDefinition(t, pool)
+
+	const migrationName = "00019_add_equipment_purpose_and_parking_remark.sql"
+	if err := applyMigration(t, pool, migrationName, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM equipment_requests
+		WHERE purpose IS NULL AND remark = 'Return to storage'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM parking_requests
+		WHERE remark IS NULL AND purpose = 'Deliver equipment'`, 1)
+
+	execSQL(t, pool, `UPDATE equipment_requests SET purpose = 'Club workshop'`)
+	execSQL(t, pool, `UPDATE parking_requests SET remark = 'Use the side gate'`)
+	if err := applyMigration(t, pool, migrationName, "Down"); err == nil ||
+		!strings.Contains(err.Error(), "would discard equipment request purposes") {
+		t.Fatalf("expected rollback to protect equipment purpose, got %v", err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM equipment_requests WHERE purpose = 'Club workshop'`, 1)
+	execSQL(t, pool, `UPDATE equipment_requests SET purpose = NULL`)
+	if err := applyMigration(t, pool, migrationName, "Down"); err == nil ||
+		!strings.Contains(err.Error(), "would discard parking request remarks") {
+		t.Fatalf("expected rollback to protect parking remark, got %v", err)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM parking_requests WHERE remark = 'Use the side gate'`, 1)
+
+	execSQL(t, pool, `UPDATE parking_requests SET remark = NULL`)
+	if err := applyMigration(t, pool, migrationName, "Down"); err != nil {
+		t.Fatal(err)
+	}
+	if schemaDefinition(t, pool) != before {
+		t.Fatal("rollback did not restore the version 00018 schema")
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM equipment_requests WHERE remark = 'Return to storage'`, 1)
+	assertImportCount(t, pool, `SELECT count(*) FROM parking_requests WHERE purpose = 'Deliver equipment'`, 1)
+}
+
 func TestSharedRequestDetailsAllTypes(t *testing.T) {
 	pool := testPool(t)
 	seedMigrationResources(t, pool)
