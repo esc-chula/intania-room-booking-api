@@ -94,11 +94,16 @@ GRANT SELECT, INSERT, DELETE ON TABLE public.oauth_states TO room_app_runtime;
 GRANT SELECT ON TABLE public.buildings, public.rooms, public.room_access, public.room_rules,
     public.room_opening_hours, public.room_hour_overrides TO room_app_runtime;
 GRANT SELECT (id, status) ON TABLE public.requests TO room_app_runtime;
-GRANT SELECT (id, location_request_id, room_id, start_at, end_at)
+GRANT SELECT (id, location_request_room_id, start_at, end_at)
     ON TABLE public.location_request_occurrences TO room_app_runtime;
+GRANT SELECT (id, location_request_id, room_id) ON TABLE public.location_request_rooms TO room_app_runtime;
+GRANT SELECT (location_request_room_id, start_date, weekdays, start_time, end_time)
+    ON TABLE public.location_request_weekly_rules TO room_app_runtime;
 ```
 
-Check that `pg_has_role('room_app', 'room_app_runtime', 'USAGE')` is true, then verify the effective table privileges with `has_table_privilege`. If a future API feature uses another table, grant only the operations it needs as part of that migration. These grants deliberately include no default access to future tables or sequences. Cloud SQL Auth Proxy connection instructions, if using `psql` instead of Studio: https://docs.cloud.google.com/sql/docs/postgres/connect-auth-proxy
+Check that `pg_has_role('room_app', 'room_app_runtime', 'USAGE')` is true. Verify effective privileges with `has_table_privilege` for table grants and `has_column_privilege` for individual columns. If a future API feature uses another table, grant only the operations it needs as part of that migration. These grants deliberately include no default access to future tables or sequences. Cloud SQL Auth Proxy connection instructions, if using `psql` instead of Studio: https://docs.cloud.google.com/sql/docs/postgres/connect-auth-proxy
+
+For the migration `00016` rollout, finish any running location import before applying the migration. Run the updated import workflow only after the schema is ready. The previous API still reads `location_request_id` and `room_id` on dated occurrences. Preserve its existing grants during rollout, apply the new grants before deploying the new API, and retire the old reader and importer before removing legacy columns. Check the [conflict report](../docs/database.md#location-request-rooms-migration-00016) and review any flagged values before the separate cleanup release.
 
 **migrate-down** rolls back the latest migration. Migration `00005` refuses rollback while any new domain table, room rule, or non-NULL user title contains data; it removes only the added OAuth timestamp metadata while preserving pending states and PKCE verifiers. The initial migration's down section drops all application tables and data. Inspect the migration and backup first. Its protected workflow additionally requires the exact production project ID as its confirmation input; a GitHub environment reviewer must approve it.
 

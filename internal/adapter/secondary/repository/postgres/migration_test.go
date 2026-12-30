@@ -244,8 +244,10 @@ func TestRequestSchemaStatusAndDefaults(t *testing.T) {
 	wantSQLError(t, pool, "22P02", insertRequestSQL, migrationRequestID, migrationUserID, "LOCATION", "REJECTED")
 	execSQL(t, pool, insertRequestSQL, migrationRequestID, migrationUserID, "LOCATION", "PENDING")
 	execSQL(t, pool, `INSERT INTO location_requests (request_id, booking_type) VALUES ('`+migrationRequestID+`', 'ONE_DAY');
-		INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at)
-		VALUES ('`+migrationRequestID+`', '`+migrationRequestID+`', '`+migrationRoomID+`', now(), now() + interval '1 hour');
+		INSERT INTO location_request_rooms (id, location_request_id, room_id)
+		VALUES ('`+migrationRequestID+`', '`+migrationRequestID+`', '`+migrationRoomID+`');
+		INSERT INTO location_request_occurrences (id, location_request_room_id, location_request_id, room_id, start_at, end_at)
+		VALUES ('`+migrationRequestID+`', '`+migrationRequestID+`', '`+migrationRequestID+`', '`+migrationRoomID+`', now(), now() + interval '1 hour');
 		INSERT INTO projects (id, code, name) VALUES ('`+migrationProjectID+`', 'PROJECT', 'Project');
 		INSERT INTO borrowable_equipment (id, name, unit) VALUES ('`+migrationEquipmentID+`', 'Microphone', 'piece')`)
 	for _, table := range []string{"projects", "borrowable_equipment", "requests", "location_request_occurrences"} {
@@ -673,10 +675,13 @@ func TestRequestSchemaKeysAndRequiredFields(t *testing.T) {
 	execSQL(t, pool, `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'ONE_DAY')`, migrationRequestID)
 	wantSQLError(t, pool, "23505", `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'ONE_DAY')`, migrationRequestID)
 	wantSQLError(t, pool, "23503", `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'ONE_DAY')`, migrationMissingID)
-	wantSQLError(t, pool, "23503", `INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at)
-		VALUES (gen_random_uuid(), $1, $2, now(), now())`, migrationRequestID, migrationMissingID)
-	wantSQLError(t, pool, "23503", `INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at)
-		VALUES (gen_random_uuid(), $1, $2, now(), now())`, migrationMissingID, migrationRoomID)
+	wantSQLError(t, pool, "23503", `INSERT INTO location_request_rooms (location_request_id, room_id) VALUES ($1, $2)`,
+		migrationRequestID, migrationMissingID)
+	wantSQLError(t, pool, "23503", `INSERT INTO location_request_rooms (location_request_id, room_id) VALUES ($1, $2)`,
+		migrationMissingID, migrationRoomID)
+	wantSQLError(t, pool, "23503", `INSERT INTO location_request_occurrences
+		(id, location_request_room_id, location_request_id, room_id, start_at, end_at)
+		VALUES (gen_random_uuid(), $1, $2, $3, now(), now())`, migrationMissingID, migrationRequestID, migrationRoomID)
 	wantSQLError(t, pool, "23503", `DELETE FROM requests WHERE id = $1`, migrationRequestID)
 	execSQL(t, pool, `INSERT INTO room_opening_hours (id, room_id, day_of_week) VALUES (gen_random_uuid(), $1, 1)`, migrationRoomID)
 	wantSQLError(t, pool, "23505", `INSERT INTO room_opening_hours (id, room_id, day_of_week) VALUES (gen_random_uuid(), $1, 1)`, migrationRoomID)

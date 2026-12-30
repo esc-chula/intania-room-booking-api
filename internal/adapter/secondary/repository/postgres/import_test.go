@@ -224,6 +224,12 @@ func TestLocationImportIntegration(t *testing.T) {
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences o JOIN location_requests l ON l.request_id = o.location_request_id
 		WHERE l.booking_type = 'CONTINUOUS_DAYS' AND o.remark = 'Use the side entrance'
 		AND o.requested_equipment = ARRAY['Screen'] AND o.attendee_count IS NULL`, 2)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_rooms rr
+		JOIN location_requests l ON l.request_id = rr.location_request_id
+		WHERE l.booking_type = 'CONTINUOUS_DAYS' AND rr.remark = 'Use the side entrance'
+		AND rr.requested_equipment = ARRAY['Screen'] AND rr.room_access_name_en IS NULL AND rr.equipment_remark IS NULL
+		AND NOT rr.requests_extended_hours AND rr.extended_hours_remark IS NULL
+		AND (SELECT count(*) FROM location_request_occurrences o WHERE o.location_request_room_id = rr.id) = 2`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM requests WHERE status = 'APPROVED'`, 2)
 
 	tab.Rows[0].Problem = "edited source row is now invalid"
@@ -247,16 +253,13 @@ func TestLocationImportIntegration(t *testing.T) {
 	assertImportCount(t, pool, `SELECT count(*) FROM users WHERE student_id = '6800000521'`, 0)
 	assertImportCount(t, pool, `SELECT count(*) FROM requests`, 5)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_requests`, 5)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_rooms`, 5)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences`, 6)
 }
 
 func TestOpenEndedWeeklyLocationImportIntegration(t *testing.T) {
 	ctx := context.Background()
-	pool := testPoolAtVersion(t, 13)
-	const migrationName = "00014_add_location_request_weekly_rules.sql"
-	if err := applyMigration(t, pool, migrationName, "Up"); err != nil {
-		t.Fatal(err)
-	}
+	pool := testPool(t)
 	if _, err := ImportRooms(ctx, pool, map[string][]RoomSeed{"ENG 100": {{Name: "Large meeting"}}}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -292,14 +295,13 @@ func TestOpenEndedWeeklyLocationImportIntegration(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(result, preview) {
 		t.Fatalf("weekly import = %+v, %v; want preview %+v", result, err, preview)
 	}
-	assertImportCount(t, pool, `SELECT count(*) FROM location_request_weekly_rules w JOIN location_requests l ON l.request_id = w.location_request_id
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_weekly_rules w
+		JOIN location_request_rooms rr ON rr.id = w.location_request_room_id
+		JOIN location_requests l ON l.request_id = rr.location_request_id
 		WHERE l.booking_type = 'WEEKLY' AND w.start_date = DATE '2026-11-02' AND w.weekdays = ARRAY[1]::smallint[]
 		AND w.start_time = TIME '08:00' AND w.end_time = TIME '10:00' AND w.remark = 'Side entrance'
-		AND w.requested_equipment = ARRAY['Screen']`, 1)
+		AND w.requested_equipment = ARRAY['Screen'] AND rr.remark = w.remark AND rr.requested_equipment = w.requested_equipment`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences`, 1)
-	if err := applyMigration(t, pool, migrationName, "Down"); err == nil {
-		t.Fatal("rollback should guard stored weekly rules")
-	}
 
 	// A rerun keeps the original effective date and checks new slots against stored rules.
 	weekly.Request.WeeklyRule.StartDate = start.AddDate(0, 0, 20)
@@ -330,6 +332,7 @@ func TestOpenEndedWeeklyLocationImportIntegration(t *testing.T) {
 		t.Fatal("an invalid weekday should abort the import")
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM location_requests`, 5)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_rooms`, 5)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_weekly_rules`, 2)
 }
 

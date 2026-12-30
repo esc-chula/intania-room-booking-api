@@ -200,8 +200,13 @@ func (r *runner) seedBooking(day time.Time) (string, error) {
 	if _, err := tx.Exec(ctx, `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'ONE_DAY')`, requestID); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at)
-		VALUES (gen_random_uuid(), $1, $2, $3, $4)`, requestID, roomID, day.Add(10*time.Hour), day.Add(11*time.Hour)); err != nil {
+	if _, err := tx.Exec(ctx, `WITH reserved_room AS (
+			INSERT INTO location_request_rooms (location_request_id, room_id)
+			VALUES ($1, $2) RETURNING id, location_request_id, room_id
+		)
+		INSERT INTO location_request_occurrences (id, location_request_room_id, location_request_id, room_id, start_at, end_at)
+		SELECT gen_random_uuid(), id, location_request_id, room_id, $3, $4 FROM reserved_room`,
+		requestID, roomID, day.Add(10*time.Hour), day.Add(11*time.Hour)); err != nil {
 		return "", err
 	}
 	return roomID, tx.Commit(ctx)

@@ -80,6 +80,24 @@ Room relationships use `rooms.id`. Room search and imports use room names. Up dr
 
 Deploy the API version that searches by room name before applying `00015`. If rolling back to an API version that queries `rooms.code`, restore the column first.
 
+## Location request rooms (migration `00016`)
+
+A location request can reserve several rooms under one status, purpose, booking pattern, and optional general remark. `location_request_rooms` has one row per request and room. It stores the English room-entry name, room note, equipment list and note, and the extended-hours selection and reason. Selecting extended hours requires a nonblank reason. Dated occurrences carry their own times and headcount. An open-ended rule is unique per reserved room and stores its schedule in Bangkok time.
+
+Up backfills rooms from dated occurrences and weekly rules. It copies a room's note and equipment when all its existing schedules agree. It copies existing request-wide extended-hours values when the request has exactly one room. Conflicting room fields take their defaults until reviewed. The legacy schedule and request fields preserve the original values. Inspect the report as a migration operator:
+
+```sql
+SELECT location_request_id, room_id, field
+FROM location_request_room_conflicts
+ORDER BY location_request_id, room_id, field;
+```
+
+A NULL room ID identifies an extended-hours value with zero or multiple possible rooms. For each conflict, preserve the original details and record the reviewed room value before retiring the old fields. The report detects differences in the legacy source fields, so it can still list a reviewed case while those fields retain the original values. The cleanup release must verify the review and the transferred values before dropping any column. Down refuses to discard room details the old schema cannot represent or multiple weekly rules for the same request.
+
+The importer writes one room row for each imported Sheet row. Columns T and AC go to the request's purpose and general remark. Columns U and AD go to the room's equipment and general room remark. English entry name and equipment-specific notes are blank, and extended hours are unselected. During rollout the importer also populates the old schedule columns so the previous API can still read dated bookings.
+
+Room search reads dated and matching open-ended weekly intervals through the room row. A weekly rule contributes an interval on or after its Bangkok start date and on a configured weekday. Approved overlaps can mark a room booked. Pending intervals are informational, and cancelled rules are excluded.
+
 ## PostgreSQL integration tests
 
 PostgreSQL integration tests use temporary schemas and opt in with `TEST_DATABASE_URL`:

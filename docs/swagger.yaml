@@ -416,8 +416,9 @@ paths:
         get availability; without them availability is null. Status is AVAILABLE,
         BOOKED, or UNAVAILABLE. USER_A requires 14 days advance notice; USER_B, OS,
         and ADMIN may search availability from today. earliest_booking_date reflects
-        this role policy in Bangkok time. Pending requests appear in intervals but
-        do not block a room. capacity, description, opens_at, closes_at, and reason
+        this role policy in Bangkok time. Intervals include dated bookings and open-ended
+        weekly bookings that match the Bangkok date. Pending requests appear in intervals
+        but do not block a room. capacity, description, opens_at, closes_at, and reason
         may be null.
       parameters:
       - description: RFC 3339 start time; requires end_at and the same Bangkok date

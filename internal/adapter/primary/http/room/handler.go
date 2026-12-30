@@ -36,7 +36,7 @@ func New(service domainroom.Service, logger *slog.Logger) *Handler {
 
 // Search returns the rooms that the current user may request.
 // @Summary Search rooms
-// @Description Returns every matching room in the caller's catalog, including booked and unavailable rooms. USER_A and USER_B see their own catalogs; OS and ADMIN preview the USER_B catalog. Send start_at and end_at together to get availability; without them availability is null. Status is AVAILABLE, BOOKED, or UNAVAILABLE. USER_A requires 14 days advance notice; USER_B, OS, and ADMIN may search availability from today. earliest_booking_date reflects this role policy in Bangkok time. Pending requests appear in intervals but do not block a room. capacity, description, opens_at, closes_at, and reason may be null.
+// @Description Returns every matching room in the caller's catalog, including booked and unavailable rooms. USER_A and USER_B see their own catalogs; OS and ADMIN preview the USER_B catalog. Send start_at and end_at together to get availability; without them availability is null. Status is AVAILABLE, BOOKED, or UNAVAILABLE. USER_A requires 14 days advance notice; USER_B, OS, and ADMIN may search availability from today. earliest_booking_date reflects this role policy in Bangkok time. Intervals include dated bookings and open-ended weekly bookings that match the Bangkok date. Pending requests appear in intervals but do not block a room. capacity, description, opens_at, closes_at, and reason may be null.
 // @Tags rooms
 // @Produce json
 // @Security CookieAuth

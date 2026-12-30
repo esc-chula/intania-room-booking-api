@@ -106,7 +106,7 @@ The room import matches by building and room name, preserving IDs used by existi
 
 The request import uses `GOOGLE_SPREADSHEET_ID`, `GOOGLE_SHEET_RANGE`, and the same read-only ADC setup as the API. For example, `GOOGLE_SHEET_RANGE='จองห้อง!A9:AM'` selects the `จองห้อง` tab. The importer scans columns A through AJ from the top of that tab to find the header and import all eligible rows. Keep column A request numbers stable and unique within the tab.
 
-For new imports, column T supplies the location request's purpose, column AC its general remark, and column AD the remark on each occurrence. Imported requests start with extended hours unselected.
+Apply migration `00016` before using the location request importer. Column T supplies the request purpose and AC the general request remark. Columns U and AD supply the room's equipment and room-use note. Imported rooms start with extended hours unselected.
 
 A weekly row can omit its end date. The importer stores one weekly rule for that row and reports it in the preview and import totals. For a weekly row with no start date in P, the importer uses the Bangkok date of the submission timestamp in AI. If AI is also blank, it uses the Bangkok date of the import. The first reservation falls on the first selected weekday on or after that date. Approved weekly rules are included in overlap reports until the request is cancelled.
 

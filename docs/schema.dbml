@@ -166,8 +166,8 @@ Table location_requests {
 
   booking_type booking_type [not null]
   purpose text
-  requests_extended_hours boolean [not null, default: false]
-  extended_hours_remark text
+  requests_extended_hours boolean [not null, default: false, note: 'Legacy request-wide value retained during rollout.']
+  extended_hours_remark text [note: 'Legacy request-wide reason retained during rollout.']
   remark text [note: 'Optional general remark for the location request.']
 
   checks {
@@ -175,17 +175,40 @@ Table location_requests {
   }
 }
 
-Table location_request_occurrences {
-  id uuid [pk]
+Table location_request_rooms {
+  id uuid [pk, default: `gen_random_uuid()`]
   location_request_id uuid [not null]
   room_id uuid [not null]
+  room_access_name_en text
+  remark text
+  requested_equipment text[] [not null, default: `'{}'`]
+  equipment_remark text
+  requests_extended_hours boolean [not null, default: false]
+  extended_hours_remark text
+
+  indexes {
+    (location_request_id, room_id) [unique]
+    (id, location_request_id, room_id) [unique]
+    room_id
+  }
+
+  checks {
+    `NOT requests_extended_hours OR (extended_hours_remark IS NOT NULL AND extended_hours_remark ~ '[^[:space:]]')` [name: 'location_request_rooms_extended_hours_remark_check']
+  }
+}
+
+Table location_request_occurrences {
+  id uuid [pk]
+  location_request_room_id uuid [not null]
+  location_request_id uuid [not null, note: 'Legacy relationship retained during rollout.']
+  room_id uuid [not null, note: 'Legacy relationship retained during rollout.']
 
   start_at timestamptz [not null]
   end_at timestamptz [not null]
 
   attendee_count int
-  remark text
-  requested_equipment text[] [not null, default: `'{}'`]
+  remark text [note: 'Legacy slot note retained during rollout.']
+  requested_equipment text[] [not null, default: `'{}'`, note: 'Legacy slot selection retained during rollout.']
 
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
@@ -193,18 +216,20 @@ Table location_request_occurrences {
   indexes {
     location_request_id
     (room_id, start_at, end_at)
+    (location_request_room_id, start_at, end_at)
   }
 }
 
 Table location_request_weekly_rules {
-  location_request_id uuid [pk]
-  room_id uuid [not null]
+  location_request_room_id uuid [pk]
+  location_request_id uuid [not null, note: 'Legacy relationship retained during rollout.']
+  room_id uuid [not null, note: 'Legacy relationship retained during rollout.']
   start_date date [not null, note: 'First eligible calendar date in Asia/Bangkok.']
   weekdays smallint[] [not null, note: 'Sunday is 0, Saturday is 6.']
   start_time time [not null]
   end_time time [not null]
-  remark text
-  requested_equipment text[] [not null, default: `'{}'`]
+  remark text [note: 'Legacy rule note retained during rollout.']
+  requested_equipment text[] [not null, default: `'{}'`, note: 'Legacy rule selection retained during rollout.']
 
   indexes {
     room_id
@@ -352,9 +377,13 @@ Ref: requests.id - other_requests.request_id
 
 // Location
 
+Ref: location_request_rooms.location_request_id > location_requests.request_id
+Ref: location_request_rooms.room_id > rooms.id
+Ref: location_request_occurrences.(location_request_room_id, location_request_id, room_id) > location_request_rooms.(id, location_request_id, room_id)
 Ref: location_request_occurrences.location_request_id > location_requests.request_id
 Ref: location_request_occurrences.room_id > rooms.id
-Ref: location_request_weekly_rules.location_request_id - location_requests.request_id
+Ref: location_request_rooms.(id, location_request_id, room_id) - location_request_weekly_rules.(location_request_room_id, location_request_id, room_id)
+Ref: location_request_weekly_rules.location_request_id > location_requests.request_id
 Ref: location_request_weekly_rules.room_id > rooms.id
 
 // Equipment

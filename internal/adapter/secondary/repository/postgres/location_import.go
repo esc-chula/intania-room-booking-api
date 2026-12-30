@@ -53,7 +53,7 @@ func ImportLocations(ctx context.Context, pool *pgxpool.Pool, tab booking.Legacy
 	defer tx.Rollback(ctx)
 	if !dryRun {
 		// Serialize actual imports and keep the approved-room overlap report consistent with writes.
-		if _, err := tx.Exec(ctx, `LOCK TABLE requests, location_request_occurrences, location_request_weekly_rules IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		if _, err := tx.Exec(ctx, `LOCK TABLE requests, location_request_rooms, location_request_occurrences, location_request_weekly_rules IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 			return LocationImportResult{}, errors.New("cannot lock request tables; check applied migrations")
 		}
 	}
@@ -233,14 +233,24 @@ func insertLocation(ctx context.Context, tx pgx.Tx, r booking.LegacyLocation, us
 	if equipment == nil {
 		equipment = []string{}
 	}
+	remark := nullable(r.OccurrenceRemark)
+	var requestRoomID string
+	err = tx.QueryRow(ctx, `
+		INSERT INTO location_request_rooms (location_request_id, room_id, remark, requested_equipment)
+		VALUES ($1::uuid, $2::uuid, $3, $4) RETURNING id::text`,
+		r.ID, roomID, remark, equipment).Scan(&requestRoomID)
+	if err != nil {
+		return err
+	}
+	// Keep the old relationship and details available until the cleanup release.
 	if rule := r.WeeklyRule; rule != nil {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO location_request_weekly_rules
-				(location_request_id, room_id, start_date, weekdays, start_time, end_time, remark, requested_equipment)
-			VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8)`,
-			r.ID, roomID, rule.StartDate, rule.Weekdays,
+				(location_request_room_id, location_request_id, room_id, start_date, weekdays, start_time, end_time, remark, requested_equipment)
+			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9)`,
+			requestRoomID, r.ID, roomID, rule.StartDate, rule.Weekdays,
 			pgtype.Time{Microseconds: rule.StartTime.Microseconds(), Valid: true},
-			pgtype.Time{Microseconds: rule.EndTime.Microseconds(), Valid: true}, nullable(r.OccurrenceRemark), equipment)
+			pgtype.Time{Microseconds: rule.EndTime.Microseconds(), Valid: true}, remark, equipment)
 		return err
 	}
 	starts, ends := make([]time.Time, 0, len(r.Slots)), make([]time.Time, 0, len(r.Slots))
@@ -249,17 +259,20 @@ func insertLocation(ctx context.Context, tx pgx.Tx, r booking.LegacyLocation, us
 		ends = append(ends, slot.End)
 	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at, remark, requested_equipment)
-		SELECT gen_random_uuid(), $1::uuid, $2::uuid, starts, ends, $3, $4
-		FROM unnest($5::timestamptz[], $6::timestamptz[]) AS times(starts, ends)`,
-		r.ID, roomID, nullable(r.OccurrenceRemark), equipment, starts, ends)
+		INSERT INTO location_request_occurrences
+			(id, location_request_room_id, location_request_id, room_id, start_at, end_at, remark, requested_equipment)
+		SELECT gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, starts, ends, $4, $5
+		FROM unnest($6::timestamptz[], $7::timestamptz[]) AS times(starts, ends)`,
+		requestRoomID, r.ID, roomID, remark, equipment, starts, ends)
 	return err
 }
 
 func approvedRoomSlots(ctx context.Context, tx pgx.Tx) (map[string][]approvedSlot, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT o.room_id::text, o.location_request_id::text, o.start_at, o.end_at
-		FROM location_request_occurrences o JOIN requests r ON r.id = o.location_request_id
+		SELECT rr.room_id::text, rr.location_request_id::text, o.start_at, o.end_at
+		FROM location_request_occurrences o
+		JOIN location_request_rooms rr ON rr.id = o.location_request_room_id
+		JOIN requests r ON r.id = rr.location_request_id
 		WHERE r.status = 'APPROVED'`)
 	if err != nil {
 		return nil, err
@@ -283,8 +296,10 @@ func approvedRoomWeeklyRules(ctx context.Context, tx pgx.Tx) (map[string][]appro
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT w.room_id::text, w.location_request_id::text, w.start_date, w.weekdays, w.start_time, w.end_time
-		FROM location_request_weekly_rules w JOIN requests r ON r.id = w.location_request_id
+		SELECT rr.room_id::text, rr.location_request_id::text, w.start_date, w.weekdays, w.start_time, w.end_time
+		FROM location_request_weekly_rules w
+		JOIN location_request_rooms rr ON rr.id = w.location_request_room_id
+		JOIN requests r ON r.id = rr.location_request_id
 		WHERE r.status = 'APPROVED'`)
 	if err != nil {
 		return nil, err

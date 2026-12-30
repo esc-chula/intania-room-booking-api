@@ -88,12 +88,28 @@ func hourWindow(open, close *int) *room.Window {
 
 func (r *Rooms) ListIntervals(ctx context.Context, roomIDs []string, from, to time.Time) (map[string][]room.Interval, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT o.room_id::text, o.start_at, o.end_at, q.status::text
-		FROM location_request_occurrences o
-		JOIN requests q ON q.id = o.location_request_id
-		WHERE o.room_id = ANY($1::text[]::uuid[]) AND q.status IN ('PENDING', 'APPROVED')
-			AND o.start_at < $3 AND o.end_at > $2
-		ORDER BY o.start_at, o.end_at, q.status, o.id`, roomIDs, from, to)
+		WITH search_day AS (
+			SELECT ($2::timestamptz AT TIME ZONE 'Asia/Bangkok')::date AS day
+		), selected_rooms AS (
+			SELECT rr.id, rr.room_id, q.status
+			FROM location_request_rooms rr
+			JOIN requests q ON q.id = rr.location_request_id
+			WHERE rr.room_id = ANY($1::text[]::uuid[]) AND q.status IN ('PENDING', 'APPROVED')
+		), intervals AS (
+			SELECT rr.room_id, o.start_at, o.end_at, rr.status, o.id
+			FROM selected_rooms rr
+			JOIN location_request_occurrences o ON o.location_request_room_id = rr.id
+			UNION ALL
+			SELECT rr.room_id, (d.day + w.start_time) AT TIME ZONE 'Asia/Bangkok',
+				(d.day + w.end_time) AT TIME ZONE 'Asia/Bangkok', rr.status, rr.id
+			FROM selected_rooms rr
+			JOIN location_request_weekly_rules w ON w.location_request_room_id = rr.id
+			CROSS JOIN search_day d
+			WHERE w.start_date <= d.day AND extract(dow FROM d.day)::smallint = ANY(w.weekdays)
+		)
+		SELECT room_id::text, start_at, end_at, status::text FROM intervals
+		WHERE start_at < $3 AND end_at > $2
+		ORDER BY start_at, end_at, intervals.status, id`, roomIDs, from, to)
 	if err != nil {
 		return nil, err
 	}

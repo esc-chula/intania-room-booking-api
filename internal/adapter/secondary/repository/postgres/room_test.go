@@ -141,8 +141,13 @@ func TestListIntervals(t *testing.T) {
 		id := fmt.Sprintf("00000000-0000-0000-0000-%012d", i+1)
 		execSQL(t, pool, insertRequestSQL, id, migrationUserID, "LOCATION", booking.status)
 		execSQL(t, pool, `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'ONE_DAY')`, id)
-		execSQL(t, pool, `INSERT INTO location_request_occurrences (id, location_request_id, room_id, start_at, end_at)
-			VALUES (gen_random_uuid(), $1, $2, ($3::text)::timestamptz, ($4::text)::timestamptz)`, id, booking.room, booking.start, booking.end)
+		execSQL(t, pool, `WITH reserved_room AS (
+				INSERT INTO location_request_rooms (location_request_id, room_id)
+				VALUES ($1, $2) RETURNING id, location_request_id, room_id
+			)
+			INSERT INTO location_request_occurrences (id, location_request_room_id, location_request_id, room_id, start_at, end_at)
+			SELECT gen_random_uuid(), id, location_request_id, room_id, ($3::text)::timestamptz, ($4::text)::timestamptz
+			FROM reserved_room`, id, booking.room, booking.start, booking.end)
 	}
 	day := time.Date(2027, 1, 15, 0, 0, 0, 0, time.FixedZone("ICT", 7*60*60))
 	got, err := NewRooms(pool).ListIntervals(context.Background(), []string{room305, room306}, day, day.AddDate(0, 0, 1))
@@ -152,6 +157,64 @@ func TestListIntervals(t *testing.T) {
 	intervals := got[room305]
 	if len(got) != 1 || len(intervals) != 2 || intervals[0].Status != "APPROVED" || !intervals[0].EndAt.Equal(day.Add(time.Hour)) || intervals[1].Status != "PENDING" || !intervals[1].StartAt.Equal(day.Add(18*time.Hour)) {
 		t.Fatalf("intervals = %+v", got)
+	}
+}
+
+func TestRoomSearchIncludesWeeklyRules(t *testing.T) {
+	pool := testPool(t)
+	seedRooms(t, pool)
+	execSQL(t, pool, `INSERT INTO users (id, role) VALUES ($1, 'USER_A')`, migrationUserID)
+	for i, status := range []string{"PENDING", "APPROVED", "CANCELLED"} {
+		id := fmt.Sprintf("00000000-0000-0000-0000-%012d", i+1)
+		execSQL(t, pool, insertRequestSQL, id, migrationUserID, "LOCATION", status)
+		execSQL(t, pool, `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'WEEKLY')`, id)
+		execSQL(t, pool, `WITH reserved_room AS (
+				INSERT INTO location_request_rooms (location_request_id, room_id)
+				VALUES ($1, $2) RETURNING id, location_request_id, room_id
+			)
+			INSERT INTO location_request_weekly_rules
+				(location_request_room_id, location_request_id, room_id, start_date, weekdays, start_time, end_time)
+			SELECT id, location_request_id, room_id, '2099-01-07', ARRAY[3]::smallint[],
+				time '10:00' + $3::int * interval '1 hour', time '11:00' + $3::int * interval '1 hour'
+			FROM reserved_room`, id, room305, i)
+	}
+	search := room.New(NewRooms(pool))
+	zone := time.FixedZone("ICT", 7*60*60)
+	for _, tc := range []struct {
+		name          string
+		day, from, to int
+		status        string
+		wantIntervals int
+	}{
+		{"before effective date", 0, 11, 12, room.StatusAvailable, 0},
+		{"wrong weekday", 8, 11, 12, room.StatusAvailable, 0},
+		{"approved on effective date", 7, 11, 12, room.StatusBooked, 2},
+		{"pending ends at the approved start", 14, 10, 11, room.StatusAvailable, 2},
+		{"cancelled starts at the approved end", 14, 12, 13, room.StatusAvailable, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Date(2099, 1, tc.day, tc.from, 0, 0, 0, zone)
+			end := time.Date(2099, 1, tc.day, tc.to, 0, 0, 0, zone)
+			result, err := search.Search(context.Background(), user.RoleUserB, room.Query{
+				Filter: room.Filter{Search: "305"},
+				Range:  &room.TimeRange{Start: start.UTC(), End: end.UTC()},
+			})
+			if err != nil || len(result.Items) != 1 || result.Items[0].Availability == nil {
+				t.Fatalf("search = %+v, %v", result, err)
+			}
+			availability := result.Items[0].Availability
+			if availability.Status != tc.status || len(availability.Intervals) != tc.wantIntervals {
+				t.Fatalf("availability = %+v, want %s with %d intervals", availability, tc.status, tc.wantIntervals)
+			}
+			if tc.wantIntervals != 0 {
+				pending, approved := availability.Intervals[0], availability.Intervals[1]
+				if pending.Status != "PENDING" || approved.Status != "APPROVED" ||
+					!pending.StartAt.Equal(time.Date(2099, 1, tc.day, 10, 0, 0, 0, zone)) ||
+					!approved.EndAt.Equal(time.Date(2099, 1, tc.day, 12, 0, 0, 0, zone)) {
+					t.Fatalf("intervals = %+v", availability.Intervals)
+				}
+			}
+		})
 	}
 }
 
