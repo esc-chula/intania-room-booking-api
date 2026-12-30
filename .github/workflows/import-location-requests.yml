@@ -9,7 +9,7 @@ on:
       from_today:
         description: Include requests ending today or later in Bangkok and open-ended weekly requests
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
   id-token: write
@@ -55,4 +55,4 @@ jobs:
           echo 'Cloud SQL Auth Proxy did not become ready.' >&2
           exit 1
       - name: Run command
-        run: make import-location-requests
+        run: make import-location-requests FROM_TODAY="$FROM_TODAY"
