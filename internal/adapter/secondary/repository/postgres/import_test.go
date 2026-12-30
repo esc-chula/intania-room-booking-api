@@ -221,7 +221,9 @@ func TestLocationImportIntegration(t *testing.T) {
 	assertImportCount(t, pool, `SELECT count(*) FROM requests r JOIN location_requests l ON l.request_id = r.id
 		WHERE r.status = 'APPROVED' AND r.contact_email = '' AND r.submitted_at = r.created_at
 		AND l.purpose IS NULL AND l.remark IS NULL AND NOT l.requests_extended_hours AND l.extended_hours_remark IS NULL`, 1)
-	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences o JOIN location_requests l ON l.request_id = o.location_request_id
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences o
+		JOIN location_request_rooms rr ON rr.id = o.location_request_room_id
+		JOIN location_requests l ON l.request_id = rr.location_request_id
 		WHERE l.booking_type = 'CONTINUOUS_DAYS' AND o.remark = 'Use the side entrance'
 		AND o.requested_equipment = ARRAY['Screen'] AND o.attendee_count IS NULL`, 2)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_rooms rr
@@ -317,7 +319,9 @@ func TestOpenEndedWeeklyLocationImportIntegration(t *testing.T) {
 	}
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_weekly_rules WHERE start_date = DATE '2026-11-02'`, 1)
 
-	execSQL(t, pool, `UPDATE requests SET status = 'CANCELLED' WHERE id IN (SELECT location_request_id FROM location_request_weekly_rules)`)
+	execSQL(t, pool, `UPDATE requests SET status = 'CANCELLED' WHERE id IN (
+		SELECT rr.location_request_id FROM location_request_weekly_rules w
+		JOIN location_request_rooms rr ON rr.id = w.location_request_room_id)`)
 	afterCancellation := row(7, "ONE_DAY")
 	next := futureStart.AddDate(0, 0, 7)
 	afterCancellation.Request.Slots = []booking.LegacySlot{{Start: next, End: next.Add(time.Hour)}}

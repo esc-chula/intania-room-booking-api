@@ -246,8 +246,8 @@ func TestRequestSchemaStatusAndDefaults(t *testing.T) {
 	execSQL(t, pool, `INSERT INTO location_requests (request_id, booking_type) VALUES ('`+migrationRequestID+`', 'ONE_DAY');
 		INSERT INTO location_request_rooms (id, location_request_id, room_id)
 		VALUES ('`+migrationRequestID+`', '`+migrationRequestID+`', '`+migrationRoomID+`');
-		INSERT INTO location_request_occurrences (id, location_request_room_id, location_request_id, room_id, start_at, end_at)
-		VALUES ('`+migrationRequestID+`', '`+migrationRequestID+`', '`+migrationRequestID+`', '`+migrationRoomID+`', now(), now() + interval '1 hour');
+		INSERT INTO location_request_occurrences (id, location_request_room_id, start_at, end_at)
+		VALUES ('`+migrationRequestID+`', '`+migrationRequestID+`', now(), now() + interval '1 hour');
 		INSERT INTO projects (id, code, name) VALUES ('`+migrationProjectID+`', 'PROJECT', 'Project');
 		INSERT INTO borrowable_equipment (id, name, unit) VALUES ('`+migrationEquipmentID+`', 'Microphone', 'piece')`)
 	for _, table := range []string{"projects", "borrowable_equipment", "requests", "location_request_occurrences"} {
@@ -680,8 +680,8 @@ func TestRequestSchemaKeysAndRequiredFields(t *testing.T) {
 	wantSQLError(t, pool, "23503", `INSERT INTO location_request_rooms (location_request_id, room_id) VALUES ($1, $2)`,
 		migrationMissingID, migrationRoomID)
 	wantSQLError(t, pool, "23503", `INSERT INTO location_request_occurrences
-		(id, location_request_room_id, location_request_id, room_id, start_at, end_at)
-		VALUES (gen_random_uuid(), $1, $2, $3, now(), now())`, migrationMissingID, migrationRequestID, migrationRoomID)
+		(id, location_request_room_id, start_at, end_at)
+		VALUES (gen_random_uuid(), $1, now(), now())`, migrationMissingID)
 	wantSQLError(t, pool, "23503", `DELETE FROM requests WHERE id = $1`, migrationRequestID)
 	execSQL(t, pool, `INSERT INTO room_opening_hours (id, room_id, day_of_week) VALUES (gen_random_uuid(), $1, 1)`, migrationRoomID)
 	wantSQLError(t, pool, "23505", `INSERT INTO room_opening_hours (id, room_id, day_of_week) VALUES (gen_random_uuid(), $1, 1)`, migrationRoomID)
@@ -723,7 +723,7 @@ func TestRequestSchemaKeysAndRequiredFields(t *testing.T) {
 		}
 	}
 	for _, index := range []string{"requests_requester_id_submitted_at_idx", "requests_request_type_status_idx",
-		"location_request_occurrences_location_request_id_idx", "location_request_occurrences_room_id_start_at_end_at_idx", "oauth_states_expires_at_idx"} {
+		"location_request_occurrences_room_time_idx", "location_request_rooms_room_id_idx", "oauth_states_expires_at_idx"} {
 		var exists bool
 		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = $1)`, index).Scan(&exists); err != nil || !exists {
 			t.Fatalf("missing index %s: %v", index, err)

@@ -132,7 +132,7 @@ Migration `00012` adds shared organization type, purpose, and request-wide headc
 
 Migration `00015` removes `rooms.code` after checking for stored values. Room search matches room or building names. Deploy that API change before applying the migration. Project codes remain the catalog key.
 
-Migration `00016` adds one `location_request_rooms` row per request and room. It backfills dated and weekly schedules and reports ambiguous historical details through `location_request_room_conflicts`. Apply it before running the location importer or deploying the updated room search. Legacy columns stay available during rollout and require review before removal.
+Migration `00016` adds one `location_request_rooms` row per request and room. It backfills dated and weekly schedules and reports ambiguous historical details through `location_request_room_conflicts`. Migration `00017` removes the duplicate request and room IDs from schedules. Apply `00017` before running the current importer, and deploy a room-search revision that reads through the room row before applying it. Legacy schedule details and request-wide extended-hours values stay available for review.
 
 ## Booking, Availability & Audit Requirements
 

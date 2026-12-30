@@ -94,9 +94,15 @@ ORDER BY location_request_id, room_id, field;
 
 A NULL room ID identifies an extended-hours value with zero or multiple possible rooms. For each conflict, preserve the original details and record the reviewed room value before retiring the old fields. The report detects differences in the legacy source fields, so it can still list a reviewed case while those fields retain the original values. The cleanup release must verify the review and the transferred values before dropping any column. Down refuses to discard room details the old schema cannot represent or multiple weekly rules for the same request.
 
-The importer writes one room row for each imported Sheet row. Columns T and AC go to the request's purpose and general remark. Columns U and AD go to the room's equipment and general room remark. English entry name and equipment-specific notes are blank, and extended hours are unselected. During rollout the importer also populates the old schedule columns so the previous API can still read dated bookings.
+The importer writes one room row for each imported Sheet row. Columns T and AC go to the request's purpose and general remark. Columns U and AD go to the room's equipment and general room remark. English entry name and equipment-specific notes are blank, and extended hours are unselected. The importer continues to mirror room notes and equipment in the legacy schedule detail columns during review.
 
 Room search reads dated and matching open-ended weekly intervals through the room row. A weekly rule contributes an interval on or after its Bangkok start date and on a configured weekday. Approved overlaps can mark a room booked. Pending intervals are informational, and cancelled rules are excluded.
+
+## Schedule room links (migration `00017`)
+
+Dated occurrences and weekly rules reference `location_request_rooms.id` through `location_request_room_id`. Migration `00017` removes their duplicate request and catalog room IDs and the associated constraints and indexes. The room row supplies both IDs, including for the conflict report. Historical schedule notes and equipment and request-wide extended-hours values remain available for review.
+
+Deploy an API revision that reads through `location_request_rooms` before applying `00017`. Stop any older importer jobs and resume with the updated importer after applying the migration. Down reconstructs the two IDs from each schedule's room row and restores the version `00016` constraints, indexes, and conflict report.
 
 ## PostgreSQL integration tests
 

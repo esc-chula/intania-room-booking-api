@@ -143,10 +143,10 @@ func TestListIntervals(t *testing.T) {
 		execSQL(t, pool, `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'ONE_DAY')`, id)
 		execSQL(t, pool, `WITH reserved_room AS (
 				INSERT INTO location_request_rooms (location_request_id, room_id)
-				VALUES ($1, $2) RETURNING id, location_request_id, room_id
+				VALUES ($1, $2) RETURNING id
 			)
-			INSERT INTO location_request_occurrences (id, location_request_room_id, location_request_id, room_id, start_at, end_at)
-			SELECT gen_random_uuid(), id, location_request_id, room_id, ($3::text)::timestamptz, ($4::text)::timestamptz
+			INSERT INTO location_request_occurrences (id, location_request_room_id, start_at, end_at)
+			SELECT gen_random_uuid(), id, ($3::text)::timestamptz, ($4::text)::timestamptz
 			FROM reserved_room`, id, booking.room, booking.start, booking.end)
 	}
 	day := time.Date(2027, 1, 15, 0, 0, 0, 0, time.FixedZone("ICT", 7*60*60))
@@ -170,11 +170,11 @@ func TestRoomSearchIncludesWeeklyRules(t *testing.T) {
 		execSQL(t, pool, `INSERT INTO location_requests (request_id, booking_type) VALUES ($1, 'WEEKLY')`, id)
 		execSQL(t, pool, `WITH reserved_room AS (
 				INSERT INTO location_request_rooms (location_request_id, room_id)
-				VALUES ($1, $2) RETURNING id, location_request_id, room_id
+				VALUES ($1, $2) RETURNING id
 			)
 			INSERT INTO location_request_weekly_rules
-				(location_request_room_id, location_request_id, room_id, start_date, weekdays, start_time, end_time)
-			SELECT id, location_request_id, room_id, '2099-01-07', ARRAY[3]::smallint[],
+				(location_request_room_id, start_date, weekdays, start_time, end_time)
+			SELECT id, '2099-01-07', ARRAY[3]::smallint[],
 				time '10:00' + $3::int * interval '1 hour', time '11:00' + $3::int * interval '1 hour'
 			FROM reserved_room`, id, room305, i)
 	}

@@ -1,8 +1,11 @@
 package postgres
 
 import (
+	"context"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const locationRequestRoomsMigration = "00016_add_location_request_rooms.sql"
@@ -91,12 +94,17 @@ func TestLocationRequestRoomConflicts(t *testing.T) {
 			(gen_random_uuid(), $1, $2, '2027-01-05 09:00+07', '2027-01-05 10:00+07', NULL, ARRAY['Microphone']),
 			(gen_random_uuid(), $1, $3, '2027-01-05 09:00+07', '2027-01-05 10:00+07', 'Main door', ARRAY['Screen'])`,
 		migrationRequestID, room305, room306)
+	execSQL(t, pool, `INSERT INTO location_request_weekly_rules
+			(location_request_id, room_id, start_date, weekdays, start_time, end_time, remark, requested_equipment)
+		VALUES ($1, $2, '2027-01-04', ARRAY[1]::smallint[], '11:00', '12:00', 'Main door', ARRAY['Screen'])`,
+		migrationRequestID, room306)
 	if err := applyMigration(t, pool, locationRequestRoomsMigration, "Up"); err != nil {
 		t.Fatal(err)
 	}
-	assertImportCount(t, pool, `SELECT count(*) FROM location_request_room_conflicts
-		WHERE location_request_id = '`+migrationRequestID+`'
-		AND ((room_id = '`+room305+`' AND field IN ('remark', 'requested_equipment')) OR (room_id IS NULL AND field = 'extended_hours'))`, 3)
+	const conflictCount = `SELECT count(*) FROM location_request_room_conflicts
+		WHERE location_request_id = '` + migrationRequestID + `'
+		AND ((room_id = '` + room305 + `' AND field IN ('remark', 'requested_equipment')) OR (room_id IS NULL AND field = 'extended_hours'))`
+	assertImportCount(t, pool, conflictCount, 3)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_room_conflicts`, 3)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_rooms
 		WHERE room_id = '`+room305+`' AND remark IS NULL AND requested_equipment = '{}'`, 1)
@@ -106,4 +114,49 @@ func TestLocationRequestRoomConflicts(t *testing.T) {
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_rooms WHERE NOT requests_extended_hours AND extended_hours_remark IS NULL`, 2)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_requests
 		WHERE requests_extended_hours AND extended_hours_remark = 'Unspecified room'`, 1)
+
+	before := schemaDefinition(t, pool)
+	day := time.Date(2027, 1, 4, 0, 0, 0, 0, time.FixedZone("ICT", 7*60*60))
+	repo := NewRooms(pool)
+	roomIDs := []string{room305, room306}
+	want, err := repo.ListIntervals(context.Background(), roomIDs, day, day.AddDate(0, 0, 1))
+	if err != nil || len(want[room305]) != 1 || len(want[room306]) != 1 {
+		t.Fatalf("expected one dated and one weekly interval, got %+v, %v", want, err)
+	}
+
+	const migrationName = "00017_normalize_location_request_schedules.sql"
+	if err := applyMigration(t, pool, migrationName, "Up"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.ListIntervals(context.Background(), roomIDs, day, day.AddDate(0, 0, 1))
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("intervals changed after normalization: got %+v, want %+v, err %v", got, want, err)
+	}
+	assertImportCount(t, pool, conflictCount, 3)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_room_conflicts`, 3)
+	for _, table := range []string{"location_request_occurrences", "location_request_weekly_rules"} {
+		wantSQLError(t, pool, "42703", `SELECT location_request_id FROM `+table)
+		wantSQLError(t, pool, "42703", `SELECT room_id FROM `+table)
+		wantSQLError(t, pool, "23503", `UPDATE `+table+` SET location_request_room_id = $1`, migrationMissingID)
+	}
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences o
+		JOIN location_request_rooms rr ON rr.id = o.location_request_room_id
+		WHERE rr.room_id = '`+room305+`' AND ((o.remark = 'Side door' AND o.requested_equipment = ARRAY['Screen'])
+		OR (o.remark IS NULL AND o.requested_equipment = ARRAY['Microphone']))`, 2)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_weekly_rules
+		WHERE remark = 'Main door' AND requested_equipment = ARRAY['Screen']`, 1)
+
+	if err := applyMigration(t, pool, migrationName, "Down"); err != nil {
+		t.Fatal(err)
+	}
+	if schemaDefinition(t, pool) != before {
+		t.Fatal("rollback did not restore the version 00016 schema")
+	}
+	assertImportCount(t, pool, conflictCount, 3)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences o
+		JOIN location_request_rooms rr ON rr.id = o.location_request_room_id
+		WHERE o.location_request_id = rr.location_request_id AND o.room_id = rr.room_id`, 3)
+	assertImportCount(t, pool, `SELECT count(*) FROM location_request_weekly_rules w
+		JOIN location_request_rooms rr ON rr.id = w.location_request_room_id
+		WHERE w.location_request_id = rr.location_request_id AND w.room_id = rr.room_id`, 1)
 }

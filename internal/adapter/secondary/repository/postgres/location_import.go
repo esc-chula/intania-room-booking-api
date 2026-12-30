@@ -242,13 +242,13 @@ func insertLocation(ctx context.Context, tx pgx.Tx, r booking.LegacyLocation, us
 	if err != nil {
 		return err
 	}
-	// Keep the old relationship and details available until the cleanup release.
+	// Keep mirroring details in the schedule rows for legacy data review.
 	if rule := r.WeeklyRule; rule != nil {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO location_request_weekly_rules
-				(location_request_room_id, location_request_id, room_id, start_date, weekdays, start_time, end_time, remark, requested_equipment)
-			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9)`,
-			requestRoomID, r.ID, roomID, rule.StartDate, rule.Weekdays,
+				(location_request_room_id, start_date, weekdays, start_time, end_time, remark, requested_equipment)
+			VALUES ($1::uuid, $2, $3, $4, $5, $6, $7)`,
+			requestRoomID, rule.StartDate, rule.Weekdays,
 			pgtype.Time{Microseconds: rule.StartTime.Microseconds(), Valid: true},
 			pgtype.Time{Microseconds: rule.EndTime.Microseconds(), Valid: true}, remark, equipment)
 		return err
@@ -260,10 +260,10 @@ func insertLocation(ctx context.Context, tx pgx.Tx, r booking.LegacyLocation, us
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO location_request_occurrences
-			(id, location_request_room_id, location_request_id, room_id, start_at, end_at, remark, requested_equipment)
-		SELECT gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, starts, ends, $4, $5
-		FROM unnest($6::timestamptz[], $7::timestamptz[]) AS times(starts, ends)`,
-		requestRoomID, r.ID, roomID, remark, equipment, starts, ends)
+			(id, location_request_room_id, start_at, end_at, remark, requested_equipment)
+		SELECT gen_random_uuid(), $1::uuid, starts, ends, $2, $3
+		FROM unnest($4::timestamptz[], $5::timestamptz[]) AS times(starts, ends)`,
+		requestRoomID, remark, equipment, starts, ends)
 	return err
 }
 
