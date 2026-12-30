@@ -185,7 +185,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "Requires an authenticated active user of any role. Uses the 60-second cached Sheet snapshot. Dates are inclusive and use Bangkok time. Shares the per-user Sheet endpoint limit.",
+                "description": "Requires an authenticated active user of any role. Uses the 60-second cached Sheet snapshot. Exact room matches take precedence over known legacy Sheet aliases. Dates are inclusive and use Bangkok time. Shares the per-user Sheet endpoint limit.",
                 "produces": [
                     "application/json"
                 ],

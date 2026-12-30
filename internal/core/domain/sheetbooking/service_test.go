@@ -73,6 +73,21 @@ func TestWeekly(t *testing.T) {
 	}
 }
 
+func TestWeeklyPrefersDirectRoomMatchOverLegacyAlias(t *testing.T) {
+	const date = "2026-11-02"
+	s := New(fakeReader{
+		{ID: "1", Room: "ENG 100/Large Meeting Room", StartDate: date, EndDate: date, StartTime: "09:00", EndTime: "11:00", Status: "approved"},
+	}, map[string][]string{"ENG 100": {"Large Meeting Room", "Large meeting"}})
+	result, err := s.Weekly(context.Background(), date, date, "ENG 100")
+	if err != nil || len(result.Rooms) != 2 {
+		t.Fatalf("weekly: %+v, %v", result, err)
+	}
+	direct, aliasTarget := result.Rooms[0], result.Rooms[1]
+	if direct.Name != "Large Meeting Room" || len(direct.Bookings) != 1 || direct.Bookings[0].ID != "1" || len(aliasTarget.Bookings) != 0 {
+		t.Fatalf("room grouping: %+v, %+v", direct, aliasTarget)
+	}
+}
+
 func TestCatalogBuildingFilters(t *testing.T) {
 	date := "2026-11-02"
 	rows := fakeReader{

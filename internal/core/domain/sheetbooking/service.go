@@ -5,9 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/MadManJJ/room-reservation-api/internal/core/domain/shared"
 )
 
 type service struct {
@@ -170,6 +173,55 @@ func (s *service) Calendar(ctx context.Context, year, month int, building string
 	return result, nil
 }
 
+type weeklyRoomKey struct {
+	building string
+	name     string
+}
+
+func (r weeklyRoomKey) sheetLabel() string {
+	if strings.HasPrefix(r.building, "ENG ") {
+		return r.building + "/" + r.name
+	}
+	return strings.TrimSpace(r.name)
+}
+
+func (s *service) weeklyRowsByRoom(rows []parsed) map[weeklyRoomKey][]parsed {
+	direct := make(map[string][]weeklyRoomKey)
+	qualified := make(map[string][]weeklyRoomKey)
+	for building, labels := range s.rooms {
+		for _, name := range labels {
+			room := weeklyRoomKey{building: building, name: name}
+			label := room.sheetLabel()
+			if slices.Contains(direct[label], room) {
+				continue
+			}
+			direct[label] = append(direct[label], room)
+			key := shared.RoomCatalogKey(strings.TrimSpace(building) + "/" + strings.TrimSpace(name))
+			qualified[key] = append(qualified[key], room)
+		}
+	}
+
+	byRoom := make(map[weeklyRoomKey][]parsed)
+	for _, row := range rows {
+		if !row.validDate || !row.validTime {
+			continue
+		}
+		label := strings.TrimSpace(row.booking.Room)
+		matches := direct[label]
+		if len(matches) == 0 {
+			matches = qualified[shared.LegacyRoomAlias(label)]
+			if len(matches) != 1 {
+				continue
+			}
+		}
+		for _, room := range matches {
+			row.booking.Room = room.sheetLabel()
+			byRoom[room] = append(byRoom[room], row)
+		}
+	}
+	return byRoom
+}
+
 func (s *service) Weekly(ctx context.Context, startDate, endDate, building string) (WeeklyResult, error) {
 	rows, err := s.reader.List(ctx)
 	if err != nil {
@@ -177,8 +229,7 @@ func (s *service) Weekly(ctx context.Context, startDate, endDate, building strin
 	}
 	start, _ := time.Parse("2006-01-02", startDate)
 	end, _ := time.Parse("2006-01-02", endDate)
-	parsedRows := parse(rows)
-	markConflicts(parsedRows, 0, 0)
+	rowsByRoom := s.weeklyRowsByRoom(parse(rows))
 	result := WeeklyResult{StartDate: startDate, EndDate: endDate, Rooms: make([]WeeklyRoom, 0)}
 	buildings := make([]string, 0, len(s.rooms))
 	for name := range s.rooms {
@@ -192,16 +243,11 @@ func (s *service) Weekly(ctx context.Context, startDate, endDate, building strin
 		labels := append([]string(nil), s.rooms[name]...)
 		sort.Strings(labels)
 		for _, label := range labels {
-			key := strings.TrimSpace(label)
-			if strings.HasPrefix(name, "ENG ") {
-				key = name + "/" + label
-			}
+			roomRows := rowsByRoom[weeklyRoomKey{building: name, name: label}]
+			markConflicts(roomRows, 0, 0)
 			hash := sha256.Sum256([]byte(name + "\x00" + label))
 			room := WeeklyRoom{ID: "room-" + hex.EncodeToString(hash[:16]), Building: name, Name: label, Bookings: make([]WeeklyBooking, 0)}
-			for _, p := range parsedRows {
-				if !p.validDate || !p.validTime || strings.TrimSpace(p.booking.Room) != key {
-					continue
-				}
+			for _, p := range roomRows {
 				for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
 					if day.Before(p.start) || day.After(p.end) {
 						continue

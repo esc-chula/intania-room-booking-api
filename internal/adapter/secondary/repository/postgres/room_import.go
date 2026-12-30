@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/MadManJJ/room-reservation-api/internal/core/domain/shared"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -36,14 +37,14 @@ func ImportRooms(ctx context.Context, pool *pgxpool.Pool, catalog map[string][]R
 	buildingsInOrder := slices.Sorted(maps.Keys(catalog))
 	buildingNames := make(map[string]bool)
 	for _, building := range buildingsInOrder {
-		key := catalogKey(building)
+		key := shared.RoomCatalogKey(building)
 		if key == "" || buildingNames[key] || len(catalog[building]) == 0 {
 			return RoomImportResult{}, fmt.Errorf("empty or duplicate building, or building without rooms: %q", building)
 		}
 		buildingNames[key] = true
 		roomNames := make(map[string]bool)
 		for _, room := range catalog[building] {
-			key := catalogKey(room.Name)
+			key := shared.RoomCatalogKey(room.Name)
 			if key == "" || roomNames[key] {
 				return RoomImportResult{}, fmt.Errorf("empty or duplicate room name %q in building %q", room.Name, building)
 			}
@@ -73,7 +74,7 @@ func ImportRooms(ctx context.Context, pool *pgxpool.Pool, catalog map[string][]R
 		buildingName := strings.TrimSpace(building)
 		var buildingID string
 		rooms := map[string][]string{}
-		switch ids := buildings[catalogKey(buildingName)]; len(ids) {
+		switch ids := buildings[shared.RoomCatalogKey(buildingName)]; len(ids) {
 		case 0:
 			if !dryRun {
 				err := tx.QueryRow(ctx, `INSERT INTO buildings (id, name) VALUES (gen_random_uuid(), $1) RETURNING id::text`, buildingName).Scan(&buildingID)
@@ -95,7 +96,7 @@ func ImportRooms(ctx context.Context, pool *pgxpool.Pool, catalog map[string][]R
 		for _, room := range catalog[building] {
 			name := strings.TrimSpace(room.Name)
 			var roomID *string // nil during a preview when the room does not exist yet
-			switch ids := rooms[catalogKey(name)]; len(ids) {
+			switch ids := rooms[shared.RoomCatalogKey(name)]; len(ids) {
 			case 0:
 				if !dryRun {
 					var id string
@@ -134,10 +135,6 @@ func beginImport(ctx context.Context, pool *pgxpool.Pool, dryRun bool) (pgx.Tx, 
 	return pool.Begin(ctx)
 }
 
-func catalogKey(name string) string {
-	return strings.ToLower(strings.TrimSpace(name))
-}
-
 func readCatalogIndex(ctx context.Context, tx pgx.Tx, query string, args ...any) (map[string][]string, error) {
 	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
@@ -150,7 +147,7 @@ func readCatalogIndex(ctx context.Context, tx pgx.Tx, query string, args ...any)
 		if err := rows.Scan(&name, &id); err != nil {
 			return nil, err
 		}
-		key := catalogKey(name)
+		key := shared.RoomCatalogKey(name)
 		index[key] = append(index[key], id)
 	}
 	return index, rows.Err()

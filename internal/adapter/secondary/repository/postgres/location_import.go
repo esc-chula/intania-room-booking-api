@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/MadManJJ/room-reservation-api/internal/core/domain/booking"
+	"github.com/MadManJJ/room-reservation-api/internal/core/domain/shared"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -34,14 +35,6 @@ type approvedSlot struct {
 type approvedWeeklyRule struct {
 	booking.LegacyWeeklyRule
 	requestRef string
-}
-
-var legacyRoomAliases = map[string]string{
-	"eng 100/large meeting room": "eng 100/large meeting",
-	"eng 100/โถงชั้น12":          "eng 100/โถงชั้น 12",
-	"eng 100/โถงชั้น 1":          "ลานกิจกรรม/โถงตึก 100 ชั้น 1",
-	"eng 4/โถงตึก 4 ชั้น 1":      "ลานกิจกรรม/โถงตึก 4 ชั้น 1",
-	"eng 3/wellness":             "eng 3/ห้อง wellness",
 }
 
 // ImportLocations records a snapshot. Existing source IDs are skipped even if the Sheet changed.
@@ -91,10 +84,9 @@ func ImportLocations(ctx context.Context, pool *pgxpool.Pool, tab booking.Legacy
 			result.Skipped = append(result.Skipped, LocationImportNote{entry.Number, entry.Problem})
 			continue
 		}
-		key := catalogKey(r.Room)
-		matches := rooms[key]
+		matches := rooms[shared.RoomCatalogKey(r.Room)]
 		if len(matches) == 0 {
-			matches = rooms[legacyRoomAliases[key]]
+			matches = rooms[shared.LegacyRoomAlias(r.Room)]
 		}
 		if len(matches) != 1 {
 			problem := "unknown room (N)"

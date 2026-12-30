@@ -162,6 +162,47 @@ func TestWeeklyHandler(t *testing.T) {
 	}
 }
 
+func TestWeeklyHandlerResolvesLegacyRoomAliases(t *testing.T) {
+	const date = "2026-11-02"
+	bookings := rows{
+		{ID: "1", Room: "ENG 100/Large Meeting Room", StartDate: date, EndDate: date, StartTime: "09:00", EndTime: "11:00", Status: "approved"},
+		{ID: "2", Room: "ENG 100/Large meeting", StartDate: date, EndDate: date, StartTime: "10:00", EndTime: "12:00", Status: "pending"},
+		{ID: "3", Room: "Large Meeting Room", StartDate: date, EndDate: date, StartTime: "10:00", EndTime: "12:00", Status: "approved"},
+		{ID: "4", Room: " eng 100/โถงชั้น 1 ", StartDate: date, EndDate: date, StartTime: "09:00", EndTime: "11:00", Status: "approved"},
+	}
+	h := New(domain.New(bookings, map[string][]string{
+		"ENG 100":    {"Large meeting"},
+		"ลานกิจกรรม": {"โถงตึก 100 ชั้น 1"},
+	}), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	for _, tc := range []struct {
+		building, room string
+		bookingIDs     []string
+		conflict       bool
+	}{
+		{"ENG 100", "Large meeting", []string{"1", "2"}, true},
+		{"ลานกิจกรรม", "โถงตึก 100 ชั้น 1", []string{"4"}, false},
+	} {
+		t.Run(tc.building, func(t *testing.T) {
+			path := "/api/v1/admin/sheet-bookings/weekly?start_date=" + date + "&building=" + url.QueryEscape(tc.building)
+			w := httptest.NewRecorder()
+			h.Weekly(w, httptest.NewRequest(http.MethodGet, path, nil))
+			var result domain.WeeklyResult
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != http.StatusOK || len(result.Rooms) != 1 {
+				t.Fatalf("response: %d %s (%v)", w.Code, w.Body.String(), err)
+			}
+			room := result.Rooms[0]
+			if room.Building != tc.building || room.Name != tc.room || len(room.Bookings) != len(tc.bookingIDs) {
+				t.Fatalf("room: %+v", room)
+			}
+			for i, booking := range room.Bookings {
+				if booking.ID != tc.bookingIDs[i] || booking.HasConflict != tc.conflict {
+					t.Errorf("booking %d: %+v, want ID %s and conflict %t", i, booking, tc.bookingIDs[i], tc.conflict)
+				}
+			}
+		})
+	}
+}
+
 func TestHandlersAcceptPlainRoomBuildings(t *testing.T) {
 	h := New(domain.New(rows{}, map[string][]string{
 		"ห้องพิเศษ + ห้องภาค": {"True Lab"},

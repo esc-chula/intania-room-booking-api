@@ -100,7 +100,7 @@ func (h *Handler) Calendar(w http.ResponseWriter, r *http.Request) {
 
 // Weekly returns sheet bookings grouped under every catalog room in a date range.
 // @Summary Weekly spreadsheet room schedule
-// @Description Requires an authenticated active user of any role. Uses the 60-second cached Sheet snapshot. Dates are inclusive and use Bangkok time. Shares the per-user Sheet endpoint limit.
+// @Description Requires an authenticated active user of any role. Uses the 60-second cached Sheet snapshot. Exact room matches take precedence over known legacy Sheet aliases. Dates are inclusive and use Bangkok time. Shares the per-user Sheet endpoint limit.
 // @Tags sheet-bookings
 // @Produce json
 // @Security CookieAuth
