@@ -215,12 +215,12 @@ func TestLocationImportIntegration(t *testing.T) {
 		JOIN location_requests l ON l.request_id = r.id
 		WHERE u.student_id = '6800000121' AND r.status = 'APPROVED' AND r.request_type = 'LOCATION'
 		AND r.contact_email = 'contact@example.com' AND r.project_code = 'P1' AND r.project_name = 'Project A'
-		AND l.purpose = 'Practice' AND l.remark = 'Open doors' AND NOT l.requests_extended_hours AND l.extended_hours_remark IS NULL
+		AND l.purpose = 'Practice' AND l.remark = 'Open doors'
 		AND r.organization_type IS NULL AND r.attendee_count IS NULL
 		AND r.submitted_at = '2026-11-02 01:00:00+00'`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM requests r JOIN location_requests l ON l.request_id = r.id
 		WHERE r.status = 'APPROVED' AND r.contact_email = '' AND r.submitted_at = r.created_at
-		AND l.purpose IS NULL AND l.remark IS NULL AND NOT l.requests_extended_hours AND l.extended_hours_remark IS NULL`, 1)
+		AND l.purpose IS NULL AND l.remark IS NULL`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences o
 		JOIN location_request_rooms rr ON rr.id = o.location_request_room_id
 		JOIN location_requests l ON l.request_id = rr.location_request_id
@@ -228,7 +228,7 @@ func TestLocationImportIntegration(t *testing.T) {
 		AND o.requested_equipment = ARRAY['Screen'] AND o.attendee_count IS NULL`, 2)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_rooms rr
 		JOIN location_requests l ON l.request_id = rr.location_request_id
-		WHERE l.booking_type = 'CONTINUOUS_DAYS' AND rr.remark = 'Use the side entrance'
+		WHERE l.booking_type = 'CONTINUOUS_DAYS'
 		AND rr.requested_equipment = ARRAY['Screen'] AND rr.room_access_name_en IS NULL AND rr.equipment_remark IS NULL
 		AND NOT rr.requests_extended_hours AND rr.extended_hours_remark IS NULL
 		AND (SELECT count(*) FROM location_request_occurrences o WHERE o.location_request_room_id = rr.id) = 2`, 1)
@@ -302,7 +302,7 @@ func TestOpenEndedWeeklyLocationImportIntegration(t *testing.T) {
 		JOIN location_requests l ON l.request_id = rr.location_request_id
 		WHERE l.booking_type = 'WEEKLY' AND w.start_date = DATE '2026-11-02' AND w.weekdays = ARRAY[1]::smallint[]
 		AND w.start_time = TIME '08:00' AND w.end_time = TIME '10:00' AND w.remark = 'Side entrance'
-		AND w.requested_equipment = ARRAY['Screen'] AND rr.remark = w.remark AND rr.requested_equipment = w.requested_equipment`, 1)
+		AND w.requested_equipment = ARRAY['Screen'] AND rr.requested_equipment = w.requested_equipment`, 1)
 	assertImportCount(t, pool, `SELECT count(*) FROM location_request_occurrences`, 1)
 
 	// A rerun keeps the original effective date and checks new slots against stored rules.

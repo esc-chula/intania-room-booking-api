@@ -105,6 +105,8 @@ Check that `pg_has_role('room_app', 'room_app_runtime', 'USAGE')` is true. Verif
 
 Before applying migration `00017`, confirm that all serving API revisions use the room-row joins introduced with `00016` and have the grants above. Finish older location import jobs before migration. Resume imports with the updated workflow after `00017` is applied. If rolling back to an API revision that predates `00016`, roll back `00017` first and restore its earlier column grants on `location_request_occurrences`. The [conflict report](../docs/database.md#location-request-rooms-migration-00016) remains available for reviewing historical details before those fields are retired.
 
+Before applying migration `00018`, finish older location import jobs and use the updated importer that omits the room remark. It works on both `00017` and `00018`. Run the [read-only preflight](../docs/database.md#unused-location-booking-fields-migration-00018) to find historical values that need review. The migration repeats the check before dropping columns.
+
 **migrate-down** rolls back the latest migration. Migration `00005` refuses rollback while any new domain table, room rule, or non-NULL user title contains data; it removes only the added OAuth timestamp metadata while preserving pending states and PKCE verifiers. The initial migration's down section drops all application tables and data. Inspect the migration and backup first. Its protected workflow additionally requires the exact production project ID as its confirmation input; a GitHub environment reviewer must approve it.
 
 ## 4. Enable Cloud Run and release

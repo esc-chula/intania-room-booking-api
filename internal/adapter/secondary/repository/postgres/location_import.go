@@ -236,13 +236,12 @@ func insertLocation(ctx context.Context, tx pgx.Tx, r booking.LegacyLocation, us
 	remark := nullable(r.OccurrenceRemark)
 	var requestRoomID string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO location_request_rooms (location_request_id, room_id, remark, requested_equipment)
-		VALUES ($1::uuid, $2::uuid, $3, $4) RETURNING id::text`,
-		r.ID, roomID, remark, equipment).Scan(&requestRoomID)
+		INSERT INTO location_request_rooms (location_request_id, room_id, requested_equipment)
+		VALUES ($1::uuid, $2::uuid, $3) RETURNING id::text`,
+		r.ID, roomID, equipment).Scan(&requestRoomID)
 	if err != nil {
 		return err
 	}
-	// Keep mirroring details in the schedule rows for legacy data review.
 	if rule := r.WeeklyRule; rule != nil {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO location_request_weekly_rules
